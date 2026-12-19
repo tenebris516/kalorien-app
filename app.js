@@ -60,7 +60,7 @@
   function sanitize(d) {
     const out = { v: 1, days: {}, foods: [], goals: { kcal: null, p: null, f: null, c: null }, weights: {}, heightCm: null, goalKg: null,
       profile: { sex: null, birth: null, activity: 1.2, deficit: 500, mode: 'manual' },
-    conn: { token: null, garminWeight: true }, sport: { acts: [], daily: {}, sleep: {}, lastSync: null } };
+    conn: { token: null, garminWeight: true }, sport: { acts: [], daily: {}, sleep: {}, lastSync: null, lastFootbar: null } };
     if (!d || typeof d !== 'object') return out;
     if (d.days && typeof d.days === 'object') {
       for (const [day, list] of Object.entries(d.days)) {
@@ -90,7 +90,8 @@
     const acts = Array.isArray(sp.acts) ? sp.acts.slice(0, 3000).map(Sync.cleanStored).filter(Boolean) : [];
     const byDate = (obj, fn) => { const o = {}; if (obj && typeof obj === 'object') for (const v of Object.values(obj).slice(0, 2000)) { const c = fn(v); if (c) o[c.date] = c; } return o; };
     out.sport = { acts, daily: byDate(sp.daily, Sync.cleanDay), sleep: byDate(sp.sleep, Sync.cleanNight),
-      lastSync: typeof sp.lastSync === 'string' && !isNaN(Date.parse(sp.lastSync)) ? sp.lastSync.slice(0, 30) : null };
+      lastSync: typeof sp.lastSync === 'string' && !isNaN(Date.parse(sp.lastSync)) ? sp.lastSync.slice(0, 30) : null,
+      lastFootbar: typeof sp.lastFootbar === 'string' && !isNaN(Date.parse(sp.lastFootbar)) ? sp.lastFootbar.slice(0, 30) : null };
     return out;
   }
   // Übernahme der unverschlüsselten Daten der früheren Versionen (falls auf diesem Gerät vorhanden)
@@ -160,7 +161,7 @@
       }
       $('pw1').value = ''; $('pw2').value = '';
       $('lock').classList.add('hidden'); $('app').classList.remove('hidden');
-      current = today(); showPage('pageDiary'); renderAll();
+      current = today(); showPage('pageDiary'); renderAll(); setTimeout(autoSync, 300);
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     } finally { $('lockBtn').disabled = false; }
   });
@@ -172,7 +173,7 @@
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { hiddenAt = Date.now(); return; }
     if (key && hiddenAt && Date.now() - hiddenAt > LOCK_AFTER_MS) { lock(); return; }
-    if (key) renderAll();
+    if (key) { renderAll(); autoSync(); }
   });
 
   // ================= Navigation =================
@@ -212,7 +213,7 @@
   function dayStatus(iso) {
     const list = db.days[iso]; if (!list || !list.length) return null;
     const g = kcalGoalFor(iso); if (!g) return null;
-    return totals(list).kcal <= g ? 'ok' : 'over';
+    return totals(list).kcal <= g + burnBonus(iso).total ? 'ok' : 'over';
   }
 
   // ================= Kalender =================
@@ -271,6 +272,9 @@
     $('dayLabel').textContent = rel ? `${rel}: ${wd}` : d.toLocaleDateString('de-CH', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' });
 
     const entries = dayEntries(current), sum = totals(entries), g = { kcal: kcalGoalFor(current), p: proteinGoal(), f: null, c: null };
+    // Verbrannte Aktivitäts-kcal (Garmin + vorsichtige Footbar-Schätzung) kommen als Bonus zum Ziel dazu.
+    const bonus = burnBonus(current);
+    if (g.kcal) g.kcal += bonus.total;
     renderRing(sum.kcal, g.kcal);
     if (g.kcal) {
       const left = g.kcal - sum.kcal;
@@ -280,12 +284,13 @@
     $('stEaten').textContent = fmt0(sum.kcal);
     $('stProtein').textContent = fmt(sum.p) + ' g';
     $('stGoal').textContent = g.kcal ? fmt0(g.kcal) : '–';
+    $('stGoal').nextElementSibling.textContent = g.kcal && bonus.total ? 'Ziel inkl. Bonus' : 'Ziel';
     $('dayC').textContent = fmt(sum.c) + (g.c ? ` / ${fmt(g.c)} g` : ' g');
     $('dayP').textContent = fmt(sum.p) + (g.p ? ` / ${fmt(g.p)} g` : ' g');
     $('dayF').textContent = fmt(sum.f) + (g.f ? ` / ${fmt(g.f)} g` : ' g');
     const tg = sum.c + sum.p + sum.f; setBar($('dayBarC'), sum.c, null, tg); setBar($('dayBarP'), sum.p, g.p, tg); setBar($('dayBarF'), sum.f, null, tg);
 
-    renderBurn(current, sum.kcal);
+    renderBurn(current);
 
     const prev = dayEntries(addDays(current, -1));
     $('meals').innerHTML = MEALS.map((m) => {
@@ -869,31 +874,36 @@
       return gs < fe && fs < ge;
     });
   }
-  function renderBurn(iso, eaten) {
+  // Bonus = in Aktivität verbrannte kcal (Grundumsatz zählt nicht, der steckt schon im Ziel).
+  function burnBonus(iso) {
     const g = db.sport.daily[iso];
-    const fbs = db.sport.acts.filter((a) => a.src === 'footbar' && a.date === iso);
-    if (!g && !fbs.length) {
-      $('burnBody').innerHTML = `<p class="muted small">${hasToken() ? 'Keine Garmin-Daten für diesen Tag. Im Tab Sport synchronisieren.' : 'Garmin ist noch nicht verbunden (Einstellungen → Verbindungen).'}</p>`;
+    const active = g && g.kcalActive != null ? g.kcalActive : null;
+    const fb = db.sport.acts.filter((a) => a.src === 'footbar' && a.date === iso).map((a) => {
+      const est = footbarKcal(a);
+      return { est, covered: est != null && !!g && coveredByGarmin(a) };
+    });
+    const total = (active || 0) + fb.reduce((x, f) => x + (f.est != null && !f.covered ? f.est : 0), 0);
+    return { has: !!g || fb.length > 0, active, fb, total };
+  }
+  function renderBurn(iso) {
+    const b = burnBonus(iso);
+    if (!b.has) {
+      $('burnBody').innerHTML = `<p class="muted small">${hasToken() ? 'Keine Garmin-Daten für diesen Tag.' : 'Garmin ist noch nicht verbunden (Einstellungen → Verbindungen).'}</p>`;
       return;
     }
     const rows = [];
-    let total = 0;
-    if (g) {
-      const rest = g.kcalRest ?? (g.kcalTotal != null && g.kcalActive != null ? g.kcalTotal - g.kcalActive : null);
-      if (rest != null) { rows.push(['Grundumsatz (Garmin)', fmt0(rest)]); total += rest; }
-      if (g.kcalActive != null) { rows.push(['Aktivität (Garmin)', fmt0(g.kcalActive)]); total += g.kcalActive; }
+    if (b.active != null) rows.push(['Aktivität (Garmin)', fmt0(b.active)]);
+    for (const f of b.fb) {
+      if (f.est == null) rows.push(['Fußball (Footbar)', 'kein Gewicht für Schätzung']);
+      else if (f.covered) rows.push(['Fußball (Footbar)', `≈ ${fmt0(f.est)}, schon bei Garmin`]);
+      else rows.push(['Fußball (Footbar, Schätzung)', '≈ ' + fmt0(f.est)]);
     }
-    for (const a of fbs) {
-      const est = footbarKcal(a);
-      if (est == null) rows.push(['Fußball (Footbar)', 'kein Gewicht für Schätzung']);
-      else if (g && coveredByGarmin(a)) rows.push(['Fußball (Footbar)', `≈ ${fmt0(est)}, schon bei Garmin`]);
-      else { rows.push(['Fußball (Footbar, Schätzung)', '≈ ' + fmt0(est)]); total += est; }
-    }
-    const bal = eaten - total;
+    const p = db.profile;
+    const hint = p.mode === 'auto' && p.activity > 1.2
+      ? `<p class="muted small warn">Achtung: Dein berechnetes Ziel enthält schon Bewegung (Aktivitätsfaktor × ${String(p.activity).replace('.', ',')}). Mit dem Bonus würde Sport doppelt zählen. Besser unter Einstellungen „kaum Bewegung (× 1,2)“ wählen.</p>` : '';
     $('burnBody').innerHTML = `<div class="burn">${rows.map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}
-      <div class="sum"><span>Gesamt verbrannt</span><b>${fmt0(total)} kcal</b></div>
-      <div><span>Bilanz (gegessen − verbrannt)</span><b class="${bal > 0 ? 'neg' : 'pos'}">${bal > 0 ? '+' : '−'}${fmt0(Math.abs(bal))} kcal</b></div></div>
-      <p class="muted small">${iso === today() ? 'Garmin-Werte für heute: Stand der letzten Synchronisation. ' : ''}Fußball-Schätzung bewusst vorsichtig (eher zu niedrig).</p>`;
+      <div class="sum"><span>Bonus für heute</span><b class="pos">+${fmt0(b.total)} kcal</b></div></div>
+      <p class="muted small">Wird zu deinem Ziel addiert. ${iso === today() ? 'Garmin-Werte für heute: Stand der letzten Synchronisation. ' : ''}Fußball-Schätzung bewusst vorsichtig (eher zu niedrig).</p>${hint}`;
   }
 
   function renderSport() {
@@ -935,9 +945,10 @@
   }
 
   let syncing = false;
-  async function runSync() {
+  async function runSync(opts) {
+    const { footbar = true, auto = false } = opts && typeof opts === 'object' && !(opts instanceof Event) ? opts : {};
     if (syncing || !db) return;
-    if (!hasToken()) { toast(ERR_TEXT.no_token); return; }
+    if (!hasToken()) { if (!auto) toast(ERR_TEXT.no_token); return; }
     syncing = true; $('syncBtn').disabled = true;
     const token = db.conn.token, t = today(), msgs = [];
     const status = (m) => { $('syncStatus').textContent = m; };
@@ -964,43 +975,60 @@
         }
         msgs.push('Garmin ok');
       } else msgs.push('Garmin: ' + errText(r));
-      // Footbar
-      status('Footbar: Sessions …');
-      const since = first ? from(90) : from(14);
-      r = await Sync.call(`/footbar/sessions?since=${since}`, token);
-      if (r.ok && r.data && Array.isArray(r.data.sessions)) {
-        const known = new Map(db.sport.acts.filter((a) => a.src === 'footbar').map((a) => [a.fid, a]));
-        const list = r.data.sessions.slice(0, 60);
-        let details = 0;
-        const out = [];
-        for (const s of list) {
-          const base = Sync.footbarSession(s, null); if (!base) continue;
-          const old = known.get(base.fid);
-          if (old && old.detail) { // Details schon vorhanden: nur Zusammenfassung aktualisieren, keine Anfrage verbrauchen
-            out.push({ ...old, date: base.date, time: base.time, type: base.type, dur: base.dur ?? old.dur, load: base.load ?? old.load, rpe: base.rpe ?? old.rpe });
-            continue;
-          }
-          if (details < FB_DETAIL_PER_SYNC) {
-            status(`Footbar: Details ${details + 1} …`);
-            const dr = await Sync.call(`/footbar/session?id=${encodeURIComponent(base.fid)}`, token);
-            details++;
-            const det = dr.ok && dr.data ? (Array.isArray(dr.data.results) ? dr.data.results[0] : dr.data) : null;
-            out.push(Sync.footbarSession(s, det) || base);
-            if (dr.status === 429) break;
-          } else out.push(base);
-        }
-        mergeActs(out);
-        msgs.push('Footbar ok');
-      } else msgs.push('Footbar: ' + errText(r));
       db.sport.lastSync = new Date().toISOString();
+      // Footbar (Gratistarif: 100 Anfragen pro Woche, deshalb automatisch nur alle 12 Stunden)
+      if (footbar) {
+        status('Footbar: Sessions …');
+        const since = !db.sport.lastFootbar ? from(90) : from(14);
+        r = await Sync.call(`/footbar/sessions?since=${since}`, token);
+        if (r.ok && r.data && Array.isArray(r.data.sessions)) {
+          const known = new Map(db.sport.acts.filter((a) => a.src === 'footbar').map((a) => [a.fid, a]));
+          const list = r.data.sessions.slice(0, 60);
+          let details = 0;
+          const out = [];
+          for (const s of list) {
+            const base = Sync.footbarSession(s, null); if (!base) continue;
+            const old = known.get(base.fid);
+            if (old && old.detail) { // Details schon vorhanden: nur Zusammenfassung aktualisieren, keine Anfrage verbrauchen
+              out.push({ ...old, date: base.date, time: base.time, type: base.type, dur: base.dur ?? old.dur, load: base.load ?? old.load, rpe: base.rpe ?? old.rpe });
+              continue;
+            }
+            if (details < FB_DETAIL_PER_SYNC) {
+              status(`Footbar: Details ${details + 1} …`);
+              const dr = await Sync.call(`/footbar/session?id=${encodeURIComponent(base.fid)}`, token);
+              details++;
+              const det = dr.ok && dr.data ? (Array.isArray(dr.data.results) ? dr.data.results[0] : dr.data) : null;
+              out.push(Sync.footbarSession(s, det) || base);
+              if (dr.status === 429) break;
+            } else out.push(base);
+          }
+          mergeActs(out);
+          db.sport.lastFootbar = new Date().toISOString();
+          msgs.push('Footbar ok');
+        } else msgs.push('Footbar: ' + errText(r));
+      }
+      if (!db) return; // während der Synchronisation gesperrt
       await save();
-      status(msgs.join(' · '));
+      status((auto ? 'Automatisch: ' : '') + msgs.join(' · '));
     } finally {
       syncing = false; $('syncBtn').disabled = false;
-      if (!$('pageSport').classList.contains('hidden')) renderSport();
+      if (db && !$('pageSport').classList.contains('hidden')) renderSport();
+      if (db && !$('pageDiary').classList.contains('hidden')) renderDiary();
     }
   }
-  $('syncBtn').addEventListener('click', runSync);
+  $('syncBtn').addEventListener('click', () => runSync({ footbar: true }));
+
+  // Automatisch: Garmin beim Öffnen (höchstens alle 15 Min.) und alle 4 Std. bei offener App,
+  // Footbar dabei höchstens alle 12 Std. Manuell über „Synchronisieren“ jederzeit.
+  const AUTO_MIN_GAP = 15 * 60 * 1000, AUTO_EVERY = 4 * 3600 * 1000, FOOTBAR_EVERY = 12 * 3600 * 1000;
+  function autoSync() {
+    if (!db || syncing || !hasToken() || !navigator.onLine) return;
+    const now = Date.now(), last = db.sport.lastSync ? Date.parse(db.sport.lastSync) : 0;
+    if (now - last < AUTO_MIN_GAP) return;
+    const lastFb = db.sport.lastFootbar ? Date.parse(db.sport.lastFootbar) : 0;
+    runSync({ auto: true, footbar: now - lastFb >= FOOTBAR_EVERY });
+  }
+  setInterval(() => { if (db && !document.hidden) { const last = db.sport.lastSync ? Date.parse(db.sport.lastSync) : 0; if (Date.now() - last >= AUTO_EVERY) autoSync(); } }, 10 * 60 * 1000);
 
   // ----- Einstellungen: Verbindungen -----
   function fillConn() {

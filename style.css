@@ -168,3 +168,4 @@ dialog.confirm { width: min(380px, 90vw); }
 .burn .sum { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 10px; }
 .burn .sum span { color: var(--text); }
 .burn b.neg { color: var(--red); } .burn b.pos { color: var(--green); }
+.warn { color: #e5a94b; }
