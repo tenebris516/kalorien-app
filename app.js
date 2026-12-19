@@ -534,7 +534,7 @@
   // ----- Lebensmittel -----
   function renderFoods() {
     const list = db.foods.slice().sort((a, b) => a.name.localeCompare(b.name, 'de'));
-    $('foodList').innerHTML = list.length ? list.map((f) => `<div class="pick" data-id="${esc(f.id)}"><div><div>${esc(f.name)}</div><div class="meta">pro ${esc(baseLabel(f.base))}: ${fmt0(f.kcal)} kcal · P ${fmt(num(f.p))} · F ${fmt(num(f.f))} · KH ${fmt(num(f.c))}${f.barcode ? ' · ▮▯ ' + esc(f.barcode) : ''}</div></div><div>›</div></div>`).join('')
+    $('foodList').innerHTML = list.length ? list.map((f) => `<div class="pick" data-id="${esc(f.id)}"><div><div>${esc(f.name)}</div><div class="meta">pro ${esc(baseLabel(f.base))}: ${fmt0(f.kcal)} kcal · P ${fmt(num(f.p))} · F ${fmt(num(f.f))} · KH ${fmt(num(f.c))}${f.barcode ? ' · ▮▯ ' + esc(f.barcode) : ''}</div></div><button type="button" class="trash" data-del="${esc(f.id)}" aria-label="${esc(f.name)} löschen">🗑</button></div>`).join('')
       : '<p class="muted small">Noch keine Lebensmittel gespeichert.</p>';
   }
   function resetFoodForm(f) {
@@ -545,8 +545,22 @@
   $('foodsBtn').addEventListener('click', () => { resetFoodForm(); renderFoods(); $('foodsDlg').showModal(); });
   $('foodsClose').addEventListener('click', () => $('foodsDlg').close());
   $('fReset').addEventListener('click', () => resetFoodForm());
-  $('foodList').addEventListener('click', (ev) => { const r = ev.target.closest('.pick'); if (r) resetFoodForm(db.foods.find((f) => f.id === r.dataset.id)); });
-  $('fDelete').addEventListener('click', () => { db.foods = db.foods.filter((f) => f.id !== $('fId').value); save(); resetFoodForm(); renderFoods(); toast('Gelöscht'); });
+  // Sicherheitsabfrage vor dem Löschen
+  function askDelete(id) {
+    const f = db.foods.find((x) => x.id === id); if (!f) return;
+    $('confirmText').textContent = `„${f.name}“ wird aus deinen Lebensmitteln gelöscht. Bereits eingetragene Mahlzeiten bleiben erhalten.`;
+    $('confirmDlg').dataset.id = id; $('confirmDlg').showModal();
+  }
+  $('confirmNo').addEventListener('click', () => $('confirmDlg').close());
+  $('confirmYes').addEventListener('click', () => {
+    const id = $('confirmDlg').dataset.id; $('confirmDlg').close();
+    if (!db.foods.some((f) => f.id === id)) return;
+    db.foods = db.foods.filter((f) => f.id !== id); save();
+    if ($('fId').value === id) resetFoodForm();
+    renderFoods(); toast('Gelöscht');
+  });
+  $('foodList').addEventListener('click', (ev) => { const d = ev.target.closest('[data-del]'); if (d) { askDelete(d.dataset.del); return; } const r = ev.target.closest('.pick'); if (r) resetFoodForm(db.foods.find((f) => f.id === r.dataset.id)); });
+  $('fDelete').addEventListener('click', () => askDelete($('fId').value));
   $('foodForm').addEventListener('submit', (ev) => {
     ev.preventDefault();
     const vals = ['fKcal', 'fP', 'fF', 'fC'].map((id) => numOrNull($(id).value));

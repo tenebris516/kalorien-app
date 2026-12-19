@@ -158,3 +158,8 @@ input[type=range] { padding: 0; background: none; border: 0; accent-color: var(-
 .pick.static { cursor: default; }
 .pre { white-space: pre-line; }
 #tokenOut { font-family: ui-monospace, monospace; font-size: 13px; }
+
+/* Löschen */
+.pick .trash { flex: none; width: 40px; height: 40px; border-radius: 12px; background: var(--card2); font-size: 18px; align-self: center; }
+.btn.danger-fill { background: var(--red); color: #fff; font-weight: 600; }
+dialog.confirm { width: min(380px, 90vw); }
