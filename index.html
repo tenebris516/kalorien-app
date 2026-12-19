@@ -42,9 +42,8 @@
   <section class="page" id="pageDiary">
     <header class="top">
       <button class="round" id="prevDay" aria-label="Vorheriger Tag">‹</button>
-      <button class="pill" id="dayPill"><span id="dayLabel">Heute</span></button>
+      <button class="pill" id="dayPill" aria-label="Kalender öffnen"><span id="dayLabel">Heute</span> <span class="cal-ico" aria-hidden="true">▾</span></button>
       <button class="round" id="nextDay" aria-label="Nächster Tag">›</button>
-      <input type="date" id="datePick" class="date-hidden" aria-label="Datum wählen">
     </header>
 
     <div class="ring-wrap">
@@ -135,18 +134,30 @@
   <section class="page hidden" id="pageSettings">
     <header class="top title"><h1>Einstellungen</h1></header>
     <form class="card" id="goalsForm">
-      <h2>Tagesziele</h2>
-      <div class="grid4">
-        <label>kcal<input id="gKcal" inputmode="decimal"></label>
-        <label>Protein g<input id="gP" inputmode="decimal"></label>
-        <label>Fett g<input id="gF" inputmode="decimal"></label>
-        <label>KH g<input id="gC" inputmode="decimal"></label>
-      </div>
+      <h2>Körperdaten</h2>
       <div class="grid2">
+        <label>Geschlecht<select id="pSex"><option value="">bitte wählen</option><option value="m">männlich</option><option value="f">weiblich</option></select></label>
+        <label>Geburtsdatum<input type="date" id="pBirth"></label>
         <label>Größe (cm)<input id="gHeight" inputmode="decimal"></label>
         <label>Zielgewicht (kg)<input id="gWeight" inputmode="decimal"></label>
       </div>
-      <p class="muted small">Leer lassen = kein Ziel. Die Ziele legst du selbst fest, die App berechnet sie nicht.</p>
+      <label>Aktivität im Alltag<select id="pAct">
+        <option value="1.2">kaum Bewegung, sitzend (× 1,2)</option>
+        <option value="1.375">leicht aktiv, 1–3× Sport/Woche (× 1,375)</option>
+        <option value="1.55">mäßig aktiv, 3–5× Sport/Woche (× 1,55)</option>
+        <option value="1.725">sehr aktiv, 6–7× Sport/Woche (× 1,725)</option>
+        <option value="1.9">extrem aktiv, körperliche Arbeit + Sport (× 1,9)</option>
+      </select></label>
+      <p class="muted small">Das aktuelle Gewicht nimmt die App aus deinem letzten Gewichtseintrag.</p>
+
+      <h2 class="mt">Kalorienziel</h2>
+      <div class="seg" id="kcalModeSeg"><button type="button" data-m="auto" class="on">Berechnen</button><button type="button" data-m="manual">Selbst festlegen</button></div>
+      <div id="autoPane">
+        <label>Kalorien pro Tag einsparen: <b id="defVal">500</b> kcal<input type="range" id="pDef" min="100" max="1000" step="100" value="500"></label>
+        <div class="calc" id="calcBox"></div>
+      </div>
+      <div id="manualKcalPane" class="hidden"><label>kcal pro Tag<input id="gKcal" inputmode="decimal"></label></div>
+      <p class="muted small" id="proteinInfo"></p>
       <button type="submit" class="btn primary wide">Speichern</button>
     </form>
 
@@ -217,6 +228,20 @@
       <button type="submit" class="btn primary" id="eSave">Speichern</button>
     </div>
   </form>
+</dialog>
+
+<!-- Kalender -->
+<dialog id="calDlg">
+  <div class="dlg">
+    <div class="cal-head">
+      <button type="button" class="round" id="calPrev" aria-label="Vorheriger Monat">‹</button>
+      <h3 id="calTitle"></h3>
+      <button type="button" class="round" id="calNext" aria-label="Nächster Monat">›</button>
+    </div>
+    <div class="cal-grid" id="calGrid"></div>
+    <p class="muted small"><span class="lg ok"></span> Ziel eingehalten <span class="lg over"></span> über dem Ziel. Ohne Ring: keine Einträge oder kein Ziel.</p>
+    <div class="actions"><button type="button" class="btn" id="calToday">Heute</button><button type="button" class="btn" id="calClose">Schließen</button></div>
+  </div>
 </dialog>
 
 <!-- Menge -->

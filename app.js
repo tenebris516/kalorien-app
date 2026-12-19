@@ -53,9 +53,11 @@
     const lq = cleanNum(f.lastQty, 100000); if (lq) out.lastQty = lq;
     return out;
   }
+  const ACTIVITY = [1.2, 1.375, 1.55, 1.725, 1.9], DEFICITS = [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000];
   const inRange = (v, lo, hi) => typeof v === 'number' && isFinite(v) && v >= lo && v <= hi;
   function sanitize(d) {
-    const out = { v: 1, days: {}, foods: [], goals: { kcal: null, p: null, f: null, c: null }, weights: {}, heightCm: null, goalKg: null };
+    const out = { v: 1, days: {}, foods: [], goals: { kcal: null, p: null, f: null, c: null }, weights: {}, heightCm: null, goalKg: null,
+      profile: { sex: null, birth: null, activity: 1.2, deficit: 500, mode: 'manual' } };
     if (!d || typeof d !== 'object') return out;
     if (d.days && typeof d.days === 'object') {
       for (const [day, list] of Object.entries(d.days)) {
@@ -73,6 +75,9 @@
         const v = Number(kg); if (validDate(day) && inRange(v, 20, 400)) { out.weights[day] = Math.round(v * 100) / 100; n++; }
       }
     }
+    const pr = d.profile && typeof d.profile === 'object' ? d.profile : {};
+    out.profile = { sex: oneOf(pr.sex, ['m', 'f'], null), birth: validDate(pr.birth) && pr.birth < today() ? pr.birth : null,
+      activity: oneOf(Number(pr.activity), ACTIVITY, 1.2), deficit: oneOf(Number(pr.deficit), DEFICITS, 500), mode: oneOf(pr.mode, ['auto', 'manual'], 'manual') };
     const h = Number(d.heightCm); if (d.heightCm != null && inRange(h, 100, 250)) out.heightCm = r1(h);
     const g = Number(d.goalKg); if (d.goalKg != null && inRange(g, 20, 400)) out.goalKg = r1(g);
     return out;
@@ -171,12 +176,55 @@
   document.querySelector('.tabbar').addEventListener('click', (e) => { const b = e.target.closest('button[data-page]'); if (b) showPage(b.dataset.page); });
   $('prevDay').addEventListener('click', () => { current = addDays(current, -1); renderDiary(); });
   $('nextDay').addEventListener('click', () => { current = addDays(current, 1); renderDiary(); });
-  $('dayPill').addEventListener('click', () => {
-    const p = $('datePick'); p.value = current;
-    if (p.showPicker) { try { p.showPicker(); return; } catch (e) {} }
-    p.focus(); p.click();
-  });
-  $('datePick').addEventListener('change', () => { if (validDate($('datePick').value)) { current = $('datePick').value; renderDiary(); } });
+
+  // ================= Ziele =================
+  // Grundumsatz nach Mifflin-St Jeor (1990): 10×kg + 6,25×cm − 5×Alter + 5 (Mann) bzw. − 161 (Frau)
+  function ageOn(birth, iso) { const b = toD(birth), d = toD(iso); let a = d.getFullYear() - b.getFullYear(); if (d.getMonth() < b.getMonth() || (d.getMonth() === b.getMonth() && d.getDate() < b.getDate())) a--; return a; }
+  function calcFor(iso) {
+    const p = db.profile, kg = lastWeightUpTo(iso);
+    const missing = [];
+    if (!p.sex) missing.push('Geschlecht'); if (!p.birth) missing.push('Geburtsdatum'); if (!db.heightCm) missing.push('Größe'); if (kg == null) missing.push('Gewichtseintrag');
+    if (missing.length) return { missing };
+    const age = ageOn(p.birth, iso);
+    const bmr = 10 * kg + 6.25 * db.heightCm - 5 * age + (p.sex === 'm' ? 5 : -161);
+    const tdee = bmr * p.activity;
+    return { kg, age, bmr, tdee, goal: Math.round(tdee - p.deficit) };
+  }
+  function kcalGoalFor(iso) {
+    if (db.profile.mode === 'auto') { const c = calcFor(iso); return c.goal && c.goal > 0 ? c.goal : null; }
+    return db.goals.kcal;
+  }
+  const proteinGoal = () => (db.goalKg != null ? Math.round(db.goalKg * 1.6) : null);
+  // Tagesstatus für den Kalender: 'ok' (Ziel eingehalten), 'over' (darüber) oder null
+  function dayStatus(iso) {
+    const list = db.days[iso]; if (!list || !list.length) return null;
+    const g = kcalGoalFor(iso); if (!g) return null;
+    return totals(list).kcal <= g ? 'ok' : 'over';
+  }
+
+  // ================= Kalender =================
+  let calMonth = null;
+  function renderCal() {
+    const first = toD(calMonth + '-01'), t = today();
+    $('calTitle').textContent = first.toLocaleDateString('de-CH', { month: 'long', year: 'numeric' });
+    const lead = (first.getDay() + 6) % 7;
+    const last = new Date(first); last.setMonth(last.getMonth() + 1); last.setDate(0);
+    let html = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map((w) => `<div class="wd">${w}</div>`).join('');
+    html += '<div></div>'.repeat(lead);
+    for (let i = 1; i <= last.getDate(); i++) {
+      const iso = `${calMonth}-${String(i).padStart(2, '0')}`, st = dayStatus(iso);
+      const cls = [st, iso === current ? 'sel' : '', iso === t ? 'today' : '', iso > t ? 'future' : ''].filter(Boolean).join(' ');
+      html += `<button type="button" data-day="${iso}" class="${cls}">${i}</button>`;
+    }
+    $('calGrid').innerHTML = html;
+  }
+  function shiftMonth(n) { const d = toD(calMonth + '-01'); d.setMonth(d.getMonth() + n); calMonth = isoDate(d).slice(0, 7); renderCal(); }
+  $('dayPill').addEventListener('click', () => { calMonth = current.slice(0, 7); renderCal(); $('calDlg').showModal(); });
+  $('calPrev').addEventListener('click', () => shiftMonth(-1));
+  $('calNext').addEventListener('click', () => shiftMonth(1));
+  $('calClose').addEventListener('click', () => $('calDlg').close());
+  $('calToday').addEventListener('click', () => { current = today(); $('calDlg').close(); renderDiary(); });
+  $('calGrid').addEventListener('click', (e) => { const b = e.target.closest('button[data-day]'); if (!b || !validDate(b.dataset.day)) return; current = b.dataset.day; $('calDlg').close(); renderDiary(); });
 
   // ================= Tagebuch =================
   const dayEntries = (iso) => db.days[iso] || [];
@@ -201,7 +249,7 @@
       svg.appendChild(el('path', { d: arcPath(150, 150, 128, START, START + SWEEP * frac), fill: 'none', stroke: goal && eaten > goal ? '#e5534b' : '#5ac86e', 'stroke-width': 22, 'stroke-linecap': 'round' }));
     }
   }
-  function setBar(elm, v, goal) { elm.style.width = (goal ? Math.min(100, v / goal * 100) : (v > 0 ? 100 : 0)) + '%'; elm.parentElement.classList.toggle('over', !!goal && v > goal); }
+  function setBar(elm, v, goal, total) { elm.style.width = (goal ? Math.min(100, v / goal * 100) : (total ? v / total * 100 : 0)) + '%'; elm.parentElement.classList.toggle('over', !!goal && v > goal); }
 
   function renderDiary() {
     const t = today(), d = toD(current);
@@ -209,7 +257,7 @@
     const rel = current === t ? 'Heute' : current === addDays(t, -1) ? 'Gestern' : current === addDays(t, 1) ? 'Morgen' : null;
     $('dayLabel').textContent = rel ? `${rel}: ${wd}` : d.toLocaleDateString('de-CH', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' });
 
-    const entries = dayEntries(current), sum = totals(entries), g = db.goals;
+    const entries = dayEntries(current), sum = totals(entries), g = { kcal: kcalGoalFor(current), p: proteinGoal(), f: null, c: null };
     renderRing(sum.kcal, g.kcal);
     if (g.kcal) {
       const left = g.kcal - sum.kcal;
@@ -222,7 +270,7 @@
     $('dayC').textContent = fmt(sum.c) + (g.c ? ` / ${fmt(g.c)} g` : ' g');
     $('dayP').textContent = fmt(sum.p) + (g.p ? ` / ${fmt(g.p)} g` : ' g');
     $('dayF').textContent = fmt(sum.f) + (g.f ? ` / ${fmt(g.f)} g` : ' g');
-    setBar($('dayBarC'), sum.c, g.c); setBar($('dayBarP'), sum.p, g.p); setBar($('dayBarF'), sum.f, g.f);
+    const tg = sum.c + sum.p + sum.f; setBar($('dayBarC'), sum.c, null, tg); setBar($('dayBarP'), sum.p, g.p, tg); setBar($('dayBarF'), sum.f, null, tg);
 
     const prev = dayEntries(addDays(current, -1));
     $('meals').innerHTML = MEALS.map((m) => {
@@ -445,7 +493,7 @@
   function renderKcal() {
     const svg = $('chartKcal'), f = chartFrame(svg), bs = buckets(ranges.kcal);
     const vals = bs.map((b) => mean(b.days.filter((d) => db.days[d]).map((d) => totals(db.days[d]).kcal)));
-    const goal = db.goals.kcal;
+    const goal = kcalGoalFor(today());
     const hi = Math.ceil(Math.max(1000, goal || 0, ...vals.filter((v) => v != null)) * 1.1 / 1000) * 1000;
     const y = (v) => f.pt + (1 - v / hi) * (f.H - f.pt - f.pb);
     yAxis(svg, f, 0, hi, y, fmt0);
@@ -542,22 +590,59 @@
   });
 
   // ================= Einstellungen =================
+  let kcalMode = 'manual';
+  function setKcalMode(m) {
+    kcalMode = m;
+    $('kcalModeSeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.m === m));
+    $('autoPane').classList.toggle('hidden', m !== 'auto'); $('manualKcalPane').classList.toggle('hidden', m !== 'manual');
+    renderCalcBox();
+  }
+  $('kcalModeSeg').addEventListener('click', (e) => { const b = e.target.closest('button[data-m]'); if (b) setKcalMode(b.dataset.m); });
+  // Vorschau der Berechnung mit den (noch nicht gespeicherten) Formularwerten
+  function formProfile() {
+    const h = numOrNull($('gHeight').value), gw = numOrNull($('gWeight').value);
+    return { sex: oneOf($('pSex').value, ['m', 'f'], null), birth: validDate($('pBirth').value) ? $('pBirth').value : null,
+      activity: oneOf(Number($('pAct').value), ACTIVITY, 1.2), deficit: oneOf(Number($('pDef').value), DEFICITS, 500),
+      heightCm: inRange(h, 100, 250) ? h : null, goalKg: inRange(gw, 20, 400) ? gw : null };
+  }
+  function renderCalcBox() {
+    const f = formProfile();
+    $('defVal').textContent = f.deficit;
+    $('proteinInfo').textContent = f.goalKg != null ? `Proteinziel: Zielgewicht ${fmt1(f.goalKg)} kg × 1,6 = ${Math.round(f.goalKg * 1.6)} g pro Tag. Für Fett und Kohlenhydrate gibt es kein Ziel.` : 'Proteinziel: trage ein Zielgewicht ein (Zielgewicht × 1,6 g).';
+    const saved = { profile: db.profile, heightCm: db.heightCm };
+    db.profile = { ...db.profile, ...f, mode: 'auto' }; db.heightCm = f.heightCm;
+    const c = calcFor(today());
+    db.profile = saved.profile; db.heightCm = saved.heightCm;
+    const box = $('calcBox');
+    if (c.missing) { box.textContent = 'Für die Berechnung fehlt: ' + c.missing.join(', ') + '.'; return; }
+    const row = (a, b, cls) => `<div class="row ${cls || ''}"><span>${a}</span><span>${b}</span></div>`;
+    box.innerHTML = row(`Grundumsatz (${fmt1(c.kg)} kg, ${c.age} J.)`, fmt0(c.bmr) + ' kcal')
+      + row(`× Aktivität ${String(f.activity).replace('.', ',')}`, fmt0(c.tdee) + ' kcal')
+      + row('− Einsparung', f.deficit + ' kcal')
+      + row('Tagesziel', fmt0(c.goal) + ' kcal', 'total')
+      + '<div class="note">Grundumsatz nach der Mifflin-St-Jeor-Formel (1990). Das ist eine Schätzung; der echte Bedarf kann abweichen. Wie Arise genau rechnet, ist mir nicht bekannt.</div>';
+  }
+  ['pSex', 'pBirth', 'pAct', 'pDef', 'gHeight', 'gWeight'].forEach((id) => $(id).addEventListener('input', renderCalcBox));
   function fillSettings() {
-    const g = db.goals, s = (v) => (v == null ? '' : String(v));
-    $('gKcal').value = s(g.kcal); $('gP').value = s(g.p); $('gF').value = s(g.f); $('gC').value = s(g.c);
-    $('gHeight').value = s(db.heightCm); $('gWeight').value = s(db.goalKg);
+    const s = (v) => (v == null ? '' : String(v)), p = db.profile;
+    $('pSex').value = p.sex || ''; $('pBirth').value = p.birth || ''; $('pBirth').max = today();
+    $('pAct').value = String(p.activity); $('pDef').value = String(p.deficit);
+    $('gKcal').value = s(db.goals.kcal); $('gHeight').value = s(db.heightCm); $('gWeight').value = s(db.goalKg);
+    setKcalMode(p.mode);
     $('storageInfo').textContent = '';
-    if (navigator.storage && navigator.storage.persisted) navigator.storage.persisted().then((p) => { $('storageInfo').textContent = p ? 'Der Browser hat den Speicher als dauerhaft markiert.' : 'Der Browser hat den Speicher nicht als dauerhaft markiert. Bitte regelmäßig ein Backup exportieren.'; }).catch(() => {});
+    if (navigator.storage && navigator.storage.persisted) navigator.storage.persisted().then((x) => { $('storageInfo').textContent = x ? 'Der Browser hat den Speicher als dauerhaft markiert.' : 'Der Browser hat den Speicher nicht als dauerhaft markiert. Bitte regelmäßig ein Backup exportieren.'; }).catch(() => {});
   }
   $('goalsForm').addEventListener('submit', (e) => {
     e.preventDefault();
-    const v = ['gKcal', 'gP', 'gF', 'gC', 'gHeight', 'gWeight'].map((id) => numOrNull($(id).value));
+    const v = ['gKcal', 'gHeight', 'gWeight'].map((id) => numOrNull($(id).value));
     if (v.some((x) => Number.isNaN(x))) { toast('Bitte nur Zahlen eingeben'); return; }
-    if (v[4] != null && !inRange(v[4], 100, 250)) { toast('Größe bitte in cm (100–250)'); return; }
-    if (v[5] != null && !inRange(v[5], 20, 400)) { toast('Zielgewicht zwischen 20 und 400 kg'); return; }
-    db.goals = { kcal: cleanNum(v[0], 20000), p: cleanNum(v[1], 5000), f: cleanNum(v[2], 5000), c: cleanNum(v[3], 5000) };
-    db.heightCm = v[4] == null ? null : r1(v[4]); db.goalKg = v[5] == null ? null : r1(v[5]);
-    save(); renderDiary(); toast('Gespeichert');
+    if (v[1] != null && !inRange(v[1], 100, 250)) { toast('Größe bitte in cm (100–250)'); return; }
+    if (v[2] != null && !inRange(v[2], 20, 400)) { toast('Zielgewicht zwischen 20 und 400 kg'); return; }
+    const f = formProfile();
+    db.goals = { ...db.goals, kcal: cleanNum(v[0], 20000) };
+    db.heightCm = v[1] == null ? null : r1(v[1]); db.goalKg = v[2] == null ? null : r1(v[2]);
+    db.profile = { sex: f.sex, birth: f.birth, activity: f.activity, deficit: f.deficit, mode: kcalMode };
+    save(); renderDiary(); renderCalcBox(); toast('Gespeichert');
   });
   $('lockNowBtn').addEventListener('click', lock);
   $('wipeBtn').addEventListener('click', () => {
