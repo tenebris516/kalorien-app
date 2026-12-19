@@ -55,7 +55,7 @@
     if (f.src === 'off') out.src = 'off';
     return out;
   }
-  const ACTIVITY = [1.2, 1.375, 1.55, 1.725, 1.9], DEFICITS = [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000];
+  const ACTIVITY = [1, 1.2, 1.375, 1.55, 1.725, 1.9], DEFICITS = [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000];
   const inRange = (v, lo, hi) => typeof v === 'number' && isFinite(v) && v >= lo && v <= hi;
   function sanitize(d) {
     const out = { v: 1, days: {}, foods: [], goals: { kcal: null, p: null, f: null, c: null }, weights: {}, heightCm: null, goalKg: null,
@@ -743,7 +743,7 @@
     if (c.missing) { box.textContent = 'Für die Berechnung fehlt: ' + c.missing.join(', ') + '.'; return; }
     const row = (a, b, cls) => `<div class="row ${cls || ''}"><span>${a}</span><span>${b}</span></div>`;
     box.innerHTML = row(`Grundumsatz (${fmt1(c.kg)} kg, ${c.age} J.)`, fmt0(c.bmr) + ' kcal')
-      + row(`× Aktivität ${String(f.activity).replace('.', ',')}`, fmt0(c.tdee) + ' kcal')
+      + row(`× Aktivität ${f.activity === 1 ? '1,0' : String(f.activity).replace('.', ',')}`, fmt0(c.tdee) + ' kcal')
       + row('− Einsparung', f.deficit + ' kcal')
       + row('Tagesziel', fmt0(c.goal) + ' kcal', 'total')
       + '<div class="note">Grundumsatz nach der Mifflin-St-Jeor-Formel (1990). Das ist eine Schätzung; der echte Bedarf kann abweichen. Wie Arise genau rechnet, ist mir nicht bekannt.</div>';
@@ -899,8 +899,8 @@
       else rows.push(['Fußball (Footbar, Schätzung)', '≈ ' + fmt0(f.est)]);
     }
     const p = db.profile;
-    const hint = p.mode === 'auto' && p.activity > 1.2
-      ? `<p class="muted small warn">Achtung: Dein berechnetes Ziel enthält schon Bewegung (Aktivitätsfaktor × ${String(p.activity).replace('.', ',')}). Mit dem Bonus würde Sport doppelt zählen. Besser unter Einstellungen „kaum Bewegung (× 1,2)“ wählen.</p>` : '';
+    const hint = p.mode === 'auto' && p.activity > 1 && b.active != null
+      ? `<p class="muted small warn">Achtung: Dein berechnetes Ziel enthält schon Bewegung (Aktivitätsfaktor × ${String(p.activity).replace('.', ',')}). Garmin zählt jede Bewegung als Aktivität, mit dem Bonus würde sie doppelt zählen. Besser unter Einstellungen „nur Grundumsatz (× 1,0)“ wählen.</p>` : '';
     $('burnBody').innerHTML = `<div class="burn">${rows.map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}
       <div class="sum"><span>Bonus für heute</span><b class="pos">+${fmt0(b.total)} kcal</b></div></div>
       <p class="muted small">Wird zu deinem Ziel addiert. ${iso === today() ? 'Garmin-Werte für heute: Stand der letzten Synchronisation. ' : ''}Fußball-Schätzung bewusst vorsichtig (eher zu niedrig).</p>${hint}`;
