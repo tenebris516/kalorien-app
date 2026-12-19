@@ -323,9 +323,10 @@
 
     renderBurn(current);
 
-    const prev = dayEntries(addDays(current, -1));
+    const prev = dayEntries(addDays(current, -1)), week = dayEntries(addDays(current, -7));
+    const wdName = toD(current).toLocaleDateString('de-CH', { weekday: 'long' });
     $('meals').innerHTML = MEALS.map((m) => {
-      const list = entries.filter((e) => e.meal === m.id), s = totals(list), pm = prev.filter((e) => e.meal === m.id);
+      const list = entries.filter((e) => e.meal === m.id), s = totals(list), pm = prev.filter((e) => e.meal === m.id), wm = week.filter((e) => e.meal === m.id);
       const body = list.length ? `
         <div class="macros">
           <div><div class="mlbl">Kohlenhydrate</div><div class="track"><i class="c" data-v="${s.c}" data-g="${s.c + s.p + s.f}"></i></div><div class="mval">${fmt(s.c)} g</div></div>
@@ -339,26 +340,30 @@
           <div class="meal-title">${m.name}${list.length ? ` <small>${fmt0(s.kcal)} kcal</small>` : ''}</div>
           <button class="circle green" data-add="${m.id}" aria-label="${m.name} hinzufügen">+</button>
         </div>${body}
-        ${pm.length ? `<div class="meal-actions"><button class="btn" data-copymeal="${m.id}">Vom Vortag kopieren (${pm.length})</button><span></span></div>` : ''}
+        ${pm.length || wm.length ? `<div class="meal-actions">${pm.length ? `<button class="btn" data-copymeal="${m.id}" data-off="1">Vom Vortag (${pm.length})</button>` : '<span></span>'}${wm.length ? `<button class="btn" data-copymeal="${m.id}" data-off="7">Wie letzten ${wdName} (${wm.length})</button>` : '<span></span>'}</div>` : ''}
       </div>`;
     }).join('');
     // Balken in Mahlzeiten: Anteil der Gramm an der Mahlzeit (Breite per CSSOM, CSP-konform)
     $('meals').querySelectorAll('.track i').forEach((i) => { const v = Number(i.dataset.v), gg = Number(i.dataset.g); i.style.width = (gg ? v / gg * 100 : 0) + '%'; });
     $('copyDayBtn').disabled = !prev.length;
     $('copyDayBtn').textContent = prev.length ? `Ganzen Vortag kopieren (${prev.length})` : 'Vortag ist leer';
+    $('copyWeekBtn').disabled = !week.length;
+    $('copyWeekBtn').textContent = week.length ? `Ganzen Tag wie letzten ${wdName} kopieren (${week.length})` : `Letzter ${wdName} ist leer`;
     renderWeightCard();
   }
 
-  function copyFromPrev(mealId) {
-    const prev = dayEntries(addDays(current, -1)).filter((e) => !mealId || e.meal === mealId);
+  // offset 1 = Vortag, 7 = gleicher Wochentag der Vorwoche
+  function copyFromPrev(mealId, offset = 1) {
+    const prev = dayEntries(addDays(current, -offset)).filter((e) => !mealId || e.meal === mealId);
     if (!prev.length) return;
     setDayEntries(current, [...dayEntries(current), ...prev.map((e) => ({ ...e, id: uid() }))]);
     renderDiary(); toast(`${prev.length} Einträge kopiert`);
   }
-  $('copyDayBtn').addEventListener('click', () => copyFromPrev(null));
+  $('copyDayBtn').addEventListener('click', () => copyFromPrev(null, 1));
+  $('copyWeekBtn').addEventListener('click', () => copyFromPrev(null, 7));
   $('meals').addEventListener('click', (ev) => {
     const add = ev.target.closest('[data-add]'); if (add) return openEntry(add.dataset.add);
-    const cm = ev.target.closest('[data-copymeal]'); if (cm) return copyFromPrev(cm.dataset.copymeal);
+    const cm = ev.target.closest('[data-copymeal]'); if (cm) return copyFromPrev(cm.dataset.copymeal, cm.dataset.off === '7' ? 7 : 1);
     const it = ev.target.closest('.item'); if (it) { const e = dayEntries(current).find((x) => x.id === it.dataset.id); if (e) openEntry(e.meal, e); }
   });
 
