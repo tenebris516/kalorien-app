@@ -66,7 +66,7 @@
     if (!d || typeof d !== 'object') return null;
     const day = date(d.calendarDate); if (!day) return null;
     const m = d.movement || {}, c = d.calories || {}, h = d.heartRate || {}, s = d.stress || {}, b = d.bodyBattery || {};
-    return { date: day, steps: n(m.steps && m.steps.value, 1e6), kcalTotal: n(c.burnedTotal, 50000), kcalActive: n(c.burnedActive, 50000),
+    return { date: day, steps: n(m.steps && m.steps.value, 1e6), kcalTotal: n(c.burnedTotal, 50000), kcalActive: n(c.burnedActive, 50000), kcalRest: n(c.burnedResting, 50000),
       restHr: n(h.restingValue, 300), stress: n(s.avgLevel, 100), bbMax: n(b.maxValue, 100) };
   }
   function garminSleep(s) {
@@ -99,7 +99,7 @@
 
   function cleanDay(o) {
     if (!o || typeof o !== 'object' || !date(o.date)) return null;
-    return { date: date(o.date), steps: n(o.steps, 1e6), kcalTotal: n(o.kcalTotal, 50000), kcalActive: n(o.kcalActive, 50000),
+    return { date: date(o.date), steps: n(o.steps, 1e6), kcalTotal: n(o.kcalTotal, 50000), kcalActive: n(o.kcalActive, 50000), kcalRest: n(o.kcalRest, 50000),
       restHr: n(o.restHr, 300), stress: n(o.stress, 100), bbMax: n(o.bbMax, 100) };
   }
   function cleanNight(o) {

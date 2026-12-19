@@ -183,6 +183,7 @@
     if (id === 'pageStats') renderStats();
     if (id === 'pageSettings') fillSettings();
     if (id === 'pageSport') renderSport();
+    if (id === 'pageDiary' && db) renderDiary();
     window.scrollTo(0, 0);
   }
   document.querySelector('.tabbar').addEventListener('click', (e) => { const b = e.target.closest('button[data-page]'); if (b) showPage(b.dataset.page); });
@@ -283,6 +284,8 @@
     $('dayP').textContent = fmt(sum.p) + (g.p ? ` / ${fmt(g.p)} g` : ' g');
     $('dayF').textContent = fmt(sum.f) + (g.f ? ` / ${fmt(g.f)} g` : ' g');
     const tg = sum.c + sum.p + sum.f; setBar($('dayBarC'), sum.c, null, tg); setBar($('dayBarP'), sum.p, g.p, tg); setBar($('dayBarF'), sum.f, null, tg);
+
+    renderBurn(current, sum.kcal);
 
     const prev = dayEntries(addDays(current, -1));
     $('meals').innerHTML = MEALS.map((m) => {
@@ -842,6 +845,57 @@
   const fmtDur = (s) => { if (s == null) return ''; const m = Math.round(s / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
   const fmtKm = (m) => (m == null ? '' : `${(m / 1000).toLocaleString('de-CH', { maximumFractionDigits: 2 })} km`);
 
+  // ----- Verbrannte Kalorien -----
+  // Footbar liefert keine Kalorien. Vorsichtige Schätzung (eher zu niedrig):
+  // MET-Wert 7,0 = "Soccer, casual, general" (2024 Adult Compendium, Code 15610), der niedrigste Fußball-Wert
+  // außer Walking Football. 1 MET ≈ 1 kcal pro kg und Stunde (Compendium). Abgezogen wird 1 MET (Ruhe),
+  // weil der Grundumsatz schon bei Garmin enthalten ist. Zeit: das Kürzere aus Spielzeit und Dauer. Abgerundet.
+  const MET_SOCCER_LOW = 7.0;
+  function footbarKcal(a) {
+    const kg = lastWeightUpTo(a.date); if (kg == null) return null;
+    const secs = [a.playing, a.dur].filter((x) => typeof x === 'number' && x > 0);
+    if (!secs.length) return null;
+    return Math.floor((MET_SOCCER_LOW - 1) * kg * (Math.min(...secs) / 3600));
+  }
+  const toMin = (hm) => (/^\d{2}:\d{2}$/.test(hm) ? Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3)) : null);
+  // Hat Garmin das Training schon als Aktivität erfasst? Im Zweifel ja (dann wird nichts addiert).
+  function coveredByGarmin(fb) {
+    const fs = toMin(fb.time), fe = fs == null ? null : fs + (fb.dur || 0) / 60;
+    return db.sport.acts.some((g) => {
+      if (g.src !== 'garmin' || g.date !== fb.date) return false;
+      const gs = toMin(g.time);
+      if (fs == null || gs == null) return /soccer|football/.test(g.type);
+      const ge = gs + (g.dur || 0) / 60;
+      return gs < fe && fs < ge;
+    });
+  }
+  function renderBurn(iso, eaten) {
+    const g = db.sport.daily[iso];
+    const fbs = db.sport.acts.filter((a) => a.src === 'footbar' && a.date === iso);
+    if (!g && !fbs.length) {
+      $('burnBody').innerHTML = `<p class="muted small">${hasToken() ? 'Keine Garmin-Daten für diesen Tag. Im Tab Sport synchronisieren.' : 'Garmin ist noch nicht verbunden (Einstellungen → Verbindungen).'}</p>`;
+      return;
+    }
+    const rows = [];
+    let total = 0;
+    if (g) {
+      const rest = g.kcalRest ?? (g.kcalTotal != null && g.kcalActive != null ? g.kcalTotal - g.kcalActive : null);
+      if (rest != null) { rows.push(['Grundumsatz (Garmin)', fmt0(rest)]); total += rest; }
+      if (g.kcalActive != null) { rows.push(['Aktivität (Garmin)', fmt0(g.kcalActive)]); total += g.kcalActive; }
+    }
+    for (const a of fbs) {
+      const est = footbarKcal(a);
+      if (est == null) rows.push(['Fußball (Footbar)', 'kein Gewicht für Schätzung']);
+      else if (g && coveredByGarmin(a)) rows.push(['Fußball (Footbar)', `≈ ${fmt0(est)}, schon bei Garmin`]);
+      else { rows.push(['Fußball (Footbar, Schätzung)', '≈ ' + fmt0(est)]); total += est; }
+    }
+    const bal = eaten - total;
+    $('burnBody').innerHTML = `<div class="burn">${rows.map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}
+      <div class="sum"><span>Gesamt verbrannt</span><b>${fmt0(total)} kcal</b></div>
+      <div><span>Bilanz (gegessen − verbrannt)</span><b class="${bal > 0 ? 'neg' : 'pos'}">${bal > 0 ? '+' : '−'}${fmt0(Math.abs(bal))} kcal</b></div></div>
+      <p class="muted small">${iso === today() ? 'Garmin-Werte für heute: Stand der letzten Synchronisation. ' : ''}Fußball-Schätzung bewusst vorsichtig (eher zu niedrig).</p>`;
+  }
+
   function renderSport() {
     if (!db) return;
     const sp = db.sport, t = today(), mon = mondayOf(t);
@@ -860,7 +914,8 @@
       const meta = [toD(a.date).toLocaleDateString('de-CH', { weekday: 'short', day: '2-digit', month: '2-digit' }) + (a.time ? ' ' + a.time : ''),
         fmtDur(a.dur), a.dist ? fmtKm(a.dist) : '', a.kcal ? `${fmt0(a.kcal)} kcal` : '', a.hr ? `Ø ${fmt0(a.hr)} bpm` : '',
         a.sprints != null ? `${fmt0(a.sprints)} Sprints` : '', a.sprintSpeed ? `max ${fmt(a.sprintSpeed * 3.6)} km/h` : '',
-        a.balls != null ? `${fmt0(a.balls)} Ballkontakte` : '', a.load != null ? `Load ${fmt0(a.load)}` : ''].filter(Boolean).join(' · ');
+        a.balls != null ? `${fmt0(a.balls)} Ballkontakte` : '', a.load != null ? `Load ${fmt0(a.load)}` : '',
+        a.src === 'footbar' && footbarKcal(a) != null ? `≈ ${fmt0(footbarKcal(a))} kcal (Schätzung)` : ''].filter(Boolean).join(' · ');
       return `<div class="pick static"><div><div>${actIcon(a)} ${esc(title)}</div><div class="meta">${esc(meta)}</div></div></div>`;
     }).join('') : '<p class="muted small">Noch keine Aktivitäten.</p>';
     const days = []; for (let i = 0; i < 7; i++) days.push(addDays(t, -i));
