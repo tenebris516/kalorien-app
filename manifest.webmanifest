@@ -1,11 +1,11 @@
 {
-  "name": "Kalorien",
-  "short_name": "Kalorien",
+  "name": "Gesundheit",
+  "short_name": "Gesundheit",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#111418",
-  "theme_color": "#111418",
+  "background_color": "#000000",
+  "theme_color": "#000000",
   "lang": "de",
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },

@@ -2,241 +2,291 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Kalorien">
-<meta name="theme-color" content="#111418">
+<meta name="apple-mobile-web-app-title" content="Gesundheit">
+<meta name="theme-color" content="#000000">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
-<title>Kalorien</title>
-<style>
-  :root {
-    --bg: #111418; --card: #1b1f26; --card2: #232832; --text: #eef1f5; --muted: #8b94a3;
-    --accent: #4cc38a; --danger: #e5534b; --p: #5b9cf5; --f: #f0b44c; --c: #c77dff; --line: #2c323d;
-  }
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin: 0; background: var(--bg); color: var(--text);
-    font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-  body { padding: env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + 24px); }
-  header { position: sticky; top: 0; z-index: 5; background: var(--bg);
-    padding: 10px 14px 8px; border-bottom: 1px solid var(--line); }
-  .daynav { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .daynav h1 { font-size: 18px; margin: 0; text-align: center; flex: 1; }
-  .daynav small { display: block; color: var(--muted); font-weight: 400; font-size: 12px; }
-  button { font: inherit; color: var(--text); background: var(--card2); border: 0;
-    border-radius: 10px; padding: 9px 12px; cursor: pointer; }
-  button.primary { background: var(--accent); color: #08140e; font-weight: 600; }
-  button.danger { background: transparent; color: var(--danger); }
-  button.ghost { background: transparent; color: var(--accent); padding: 6px 8px; }
-  button.icon { width: 40px; height: 40px; padding: 0; font-size: 20px; }
-  main { padding: 12px 14px; max-width: 640px; margin: 0 auto; }
-  .card { background: var(--card); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
-  .summary .kcal { display: flex; align-items: baseline; justify-content: space-between; }
-  .summary .big { font-size: 30px; font-weight: 700; }
-  .summary .rest { color: var(--muted); font-size: 14px; }
-  .bar { height: 8px; background: var(--card2); border-radius: 4px; overflow: hidden; margin: 6px 0 2px; }
-  .bar > i { display: block; height: 100%; background: var(--accent); width: 0; }
-  .bar.over > i { background: var(--danger); }
-  .macros { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
-  .macro .lbl { font-size: 12px; color: var(--muted); }
-  .macro .val { font-weight: 600; }
-  .macro.p .bar > i { background: var(--p); } .macro.f .bar > i { background: var(--f); } .macro.c .bar > i { background: var(--c); }
-  .meal h2 { font-size: 16px; margin: 0; }
-  .meal .head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-  .meal .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
-  .entry { display: flex; justify-content: space-between; gap: 10px; padding: 10px 0;
-    border-top: 1px solid var(--line); cursor: pointer; }
-  .entry:first-of-type { margin-top: 8px; }
-  .entry .name { font-weight: 500; }
-  .entry .meta { color: var(--muted); font-size: 12px; }
-  .entry .kc { font-weight: 600; white-space: nowrap; }
-  .actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
-  .actions button { flex: 1; font-size: 14px; }
-  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; }
-  .toolbar button { flex: 1; font-size: 14px; }
-  dialog { border: 0; border-radius: 16px; padding: 0; background: var(--card); color: var(--text);
-    width: min(560px, 94vw); max-height: 90vh; }
-  dialog::backdrop { background: rgba(0,0,0,.6); }
-  .dlg { padding: 16px; overflow-y: auto; max-height: 90vh; }
-  .dlg h3 { margin: 0 0 12px; }
-  label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
-  input, select { width: 100%; font: inherit; font-size: 16px; color: var(--text); background: var(--card2);
-    border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-  .grid4 label { font-size: 12px; }
-  .seg { display: flex; background: var(--card2); border-radius: 10px; padding: 3px; margin-bottom: 4px; }
-  .seg button { flex: 1; background: transparent; padding: 7px; font-size: 14px; }
-  .seg button.on { background: var(--card); }
-  .list { max-height: 34vh; overflow-y: auto; margin-top: 8px; }
-  .pick { display: flex; justify-content: space-between; gap: 8px; padding: 9px 4px; border-top: 1px solid var(--line); cursor: pointer; }
-  .pick .meta { color: var(--muted); font-size: 12px; }
-  .hint { color: var(--muted); font-size: 13px; }
-  .row { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
-  .row input[type=checkbox] { width: auto; }
-  .row label { margin: 0; color: var(--text); font-size: 14px; }
-  .toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 20px); transform: translateX(-50%);
-    background: var(--card2); padding: 10px 16px; border-radius: 12px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 50; }
-  .toast.show { opacity: 1; }
-  .hidden { display: none !important; }
-</style>
+<link rel="stylesheet" href="style.css">
+<title>Gesundheit</title>
 </head>
 <body>
-<header>
-  <div class="daynav">
-    <button class="icon" id="prevDay" aria-label="Vorheriger Tag">‹</button>
-    <h1 id="dayTitle">Heute<small id="dayDate"></small></h1>
-    <button class="icon" id="nextDay" aria-label="Nächster Tag">›</button>
+
+<!-- ===== Sperrbildschirm ===== -->
+<section id="lock" class="lock">
+  <div class="lock-inner">
+    <div class="lock-logo" aria-hidden="true"></div>
+    <h1 id="lockTitle">Gesundheit</h1>
+    <p class="muted" id="lockText"></p>
+    <form id="lockForm" autocomplete="off">
+      <input type="text" name="username" autocomplete="username" value="Gesundheit-App" class="sr-only" tabindex="-1" aria-hidden="true">
+      <input type="password" id="pw1" autocomplete="current-password" placeholder="Passwort" required>
+      <input type="password" id="pw2" autocomplete="new-password" placeholder="Passwort wiederholen" class="hidden">
+      <p class="err" id="lockErr" role="alert"></p>
+      <button type="submit" class="btn primary wide" id="lockBtn">Entsperren</button>
+    </form>
+    <p class="muted small" id="lockHint"></p>
+    <button type="button" class="btn link" id="resetAllBtn">Passwort vergessen? Alles löschen</button>
   </div>
-</header>
+</section>
 
-<main>
-  <section class="card summary">
-    <div class="kcal">
-      <div><span class="big" id="sumKcal">0</span> <span class="rest">kcal</span></div>
-      <div class="rest" id="restKcal"></div>
+<!-- ===== App ===== -->
+<div id="app" class="hidden">
+
+  <!-- Tagebuch -->
+  <section class="page" id="pageDiary">
+    <header class="top">
+      <button class="round" id="prevDay" aria-label="Vorheriger Tag">‹</button>
+      <button class="pill" id="dayPill"><span id="dayLabel">Heute</span></button>
+      <button class="round" id="nextDay" aria-label="Nächster Tag">›</button>
+      <input type="date" id="datePick" class="date-hidden" aria-label="Datum wählen">
+    </header>
+
+    <div class="ring-wrap">
+      <svg id="ring" viewBox="0 0 300 300" aria-hidden="true"></svg>
+      <div class="ring-center">
+        <div class="ring-num" id="ringNum">0</div>
+        <div class="ring-lbl" id="ringLbl">kcal gegessen</div>
+      </div>
     </div>
-    <div class="bar" id="barKcal"><i></i></div>
-    <div class="macros">
-      <div class="macro p"><div class="lbl">Protein</div><div class="val" id="sumP">0 g</div><div class="bar"><i id="barP"></i></div></div>
-      <div class="macro f"><div class="lbl">Fett</div><div class="val" id="sumF">0 g</div><div class="bar"><i id="barF"></i></div></div>
-      <div class="macro c"><div class="lbl">Kohlenhydrate</div><div class="val" id="sumC">0 g</div><div class="bar"><i id="barC"></i></div></div>
+
+    <div class="stats3">
+      <div><div class="ico green">●</div><b id="stEaten">0</b><span>Gegessen</span></div>
+      <div><div class="ico blue">●</div><b id="stProtein">0 g</b><span>Protein</span></div>
+      <div><div class="ico gray">◎</div><b id="stGoal">–</b><span>Ziel</span></div>
+    </div>
+
+    <div class="card">
+      <div class="macros">
+        <div><div class="mlbl">Kohlenhydrate</div><div class="track"><i class="c" id="dayBarC"></i></div><div class="mval" id="dayC">0 g</div></div>
+        <div><div class="mlbl">Protein</div><div class="track"><i class="p" id="dayBarP"></i></div><div class="mval" id="dayP">0 g</div></div>
+        <div><div class="mlbl">Fett</div><div class="track"><i class="f" id="dayBarF"></i></div><div class="mval" id="dayF">0 g</div></div>
+      </div>
+    </div>
+
+    <div class="card meals" id="meals"></div>
+
+    <button class="btn wide" id="copyDayBtn">Ganzen Vortag kopieren</button>
+
+    <div class="card weight-card">
+      <h2>Gewicht</h2>
+      <div class="wrow">
+        <button class="circle blue" id="wMinus" aria-label="0,1 kg weniger">−</button>
+        <div class="wval"><input id="wInput" inputmode="decimal" aria-label="Gewicht in kg"><span>kg</span></div>
+        <button class="circle blue" id="wPlus" aria-label="0,1 kg mehr">+</button>
+      </div>
+      <p class="muted center small" id="wInfo"></p>
+      <button class="btn wide" id="wSave">Gewicht speichern</button>
     </div>
   </section>
 
-  <div id="meals"></div>
+  <!-- Ergebnisse -->
+  <section class="page hidden" id="pageStats">
+    <header class="top title"><h1>Ergebnisse</h1></header>
 
-  <section class="card">
-    <div class="toolbar">
-      <button id="copyDayBtn">Ganzen Vortag kopieren</button>
-      <button id="todayBtn">Zu heute</button>
+    <div class="card">
+      <h2>Kalorien</h2>
+      <div class="seg" data-chart="kcal"><button data-r="week" class="on">Woche</button><button data-r="month">Monat</button><button data-r="year">Jahr</button></div>
+      <svg id="chartKcal" class="chart" aria-label="Kaloriendiagramm"></svg>
+      <div class="kpis">
+        <div><b id="kcalAvg">–</b><span>Ø kcal / Tag</span></div>
+        <div><b id="kcalDays">0</b><span>Tage erfasst</span></div>
+      </div>
     </div>
-    <div class="toolbar" style="margin-top:8px">
-      <button id="foodsBtn">Meine Lebensmittel</button>
-      <button id="settingsBtn">Ziele &amp; Backup</button>
+
+    <div class="card">
+      <h2>Makronährstoffe</h2>
+      <div class="seg" data-chart="macro"><button data-r="week" class="on">Woche</button><button data-r="month">Monat</button><button data-r="year">Jahr</button></div>
+      <div class="donut-wrap">
+        <svg id="donut" viewBox="0 0 220 220" aria-hidden="true"></svg>
+        <div class="donut-legend" id="donutLegend"></div>
+      </div>
+      <p class="muted small">Anteil an der Energie, gerechnet mit 4 kcal/g Protein und Kohlenhydrate, 9 kcal/g Fett. Nur Tage mit Einträgen.</p>
+    </div>
+
+    <div class="card">
+      <h2>Gewicht</h2>
+      <div class="seg" data-chart="weight"><button data-r="week" class="on">Woche</button><button data-r="month">Monat</button><button data-r="year">Jahr</button></div>
+      <svg id="chartWeight" class="chart" aria-label="Gewichtsdiagramm"></svg>
+      <div class="kpis four">
+        <div><b id="wWeek">–</b><span>Ø diese Woche</span></div>
+        <div><b id="wPrevWeek">–</b><span>Ø letzte Woche</span></div>
+        <div><b id="wMonth">–</b><span>Ø dieser Monat</span></div>
+        <div><b id="wPrevMonth">–</b><span>Ø letzter Monat</span></div>
+      </div>
+      <p class="muted small">Woche = Montag bis Sonntag. Mittelwerte nur über Tage mit Eintrag.</p>
+      <button class="btn wide" id="wListBtn">Alle Gewichtseinträge</button>
+    </div>
+
+    <div class="card">
+      <h2>BMI</h2>
+      <div class="seg" data-chart="bmi"><button data-r="week" class="on">Woche</button><button data-r="month">Monat</button><button data-r="year">Jahr</button></div>
+      <svg id="chartBmi" class="chart" aria-label="BMI-Diagramm"></svg>
+      <p class="muted small" id="bmiInfo"></p>
     </div>
   </section>
-  <p class="hint" style="text-align:center">Alle Daten bleiben nur auf diesem Gerät gespeichert.</p>
-</main>
+
+  <!-- Einstellungen -->
+  <section class="page hidden" id="pageSettings">
+    <header class="top title"><h1>Einstellungen</h1></header>
+    <form class="card" id="goalsForm">
+      <h2>Tagesziele</h2>
+      <div class="grid4">
+        <label>kcal<input id="gKcal" inputmode="decimal"></label>
+        <label>Protein g<input id="gP" inputmode="decimal"></label>
+        <label>Fett g<input id="gF" inputmode="decimal"></label>
+        <label>KH g<input id="gC" inputmode="decimal"></label>
+      </div>
+      <div class="grid2">
+        <label>Größe (cm)<input id="gHeight" inputmode="decimal"></label>
+        <label>Zielgewicht (kg)<input id="gWeight" inputmode="decimal"></label>
+      </div>
+      <p class="muted small">Leer lassen = kein Ziel. Die Ziele legst du selbst fest, die App berechnet sie nicht.</p>
+      <button type="submit" class="btn primary wide">Speichern</button>
+    </form>
+
+    <div class="card">
+      <h2>Meine Lebensmittel</h2>
+      <p class="muted small">Werte pro 100 g / 100 ml / Stück / Portion speichern, danach nur noch die Menge eingeben.</p>
+      <button class="btn wide" id="foodsBtn">Lebensmittel verwalten</button>
+    </div>
+
+    <div class="card">
+      <h2>Sicherheit</h2>
+      <p class="muted small">Deine Daten liegen nur auf diesem Gerät und sind mit deinem Passwort verschlüsselt (AES-256-GCM, Schlüssel per PBKDF2 mit 600.000 Durchläufen). Das Passwort selbst wird nirgends gespeichert. Die App sperrt sich nach 5 Minuten im Hintergrund.</p>
+      <button class="btn wide" id="lockNowBtn">Jetzt sperren</button>
+      <button class="btn wide" id="changePwBtn">Passwort ändern</button>
+    </div>
+
+    <div class="card">
+      <h2>Backup</h2>
+      <p class="muted small">Ohne Backup gehen die Daten verloren, wenn das iPhone sie löscht oder du das Passwort vergisst. Die Backup-Datei ist ebenfalls verschlüsselt und lässt sich nur mit dem Passwort öffnen, das beim Export galt.</p>
+      <button class="btn wide" id="exportBtn">Verschlüsseltes Backup exportieren</button>
+      <button class="btn wide" id="importBtn">Backup importieren</button>
+      <input type="file" id="importFile" accept="application/json,.json" class="hidden">
+      <p class="muted small" id="storageInfo"></p>
+    </div>
+
+    <div class="card">
+      <button class="btn wide danger" id="wipeBtn">Alle Daten auf diesem Gerät löschen</button>
+    </div>
+  </section>
+
+  <nav class="tabbar">
+    <button data-page="pageDiary" class="on"><span class="ti">⌂</span>Tagebuch</button>
+    <button data-page="pageStats"><span class="ti">↗</span>Ergebnisse</button>
+    <button data-page="pageSettings"><span class="ti">⚙</span>Einstellungen</button>
+  </nav>
+</div>
 
 <!-- Eintrag hinzufügen / bearbeiten -->
 <dialog id="entryDlg">
-  <form class="dlg" method="dialog" id="entryForm">
+  <form class="dlg" id="entryForm">
     <h3 id="entryTitle">Eintrag</h3>
     <div class="seg" id="entryModeSeg">
       <button type="button" data-mode="pick" class="on">Auswählen</button>
       <button type="button" data-mode="manual">Manuell</button>
     </div>
-
     <div id="pickPane">
-      <input type="search" id="pickSearch" placeholder="Suchen in Lebensmitteln & Verlauf" autocomplete="off">
+      <input type="search" id="pickSearch" placeholder="Suchen in Lebensmitteln und Verlauf" autocomplete="off">
       <div class="list" id="pickList"></div>
     </div>
-
     <div id="manualPane" class="hidden">
-      <label for="eName">Name</label>
-      <input id="eName" required autocomplete="off" placeholder="z. B. Haferflocken mit Milch">
+      <label>Name<input id="eName" autocomplete="off" maxlength="200" placeholder="z. B. Haferflocken mit Milch"></label>
       <div class="grid2">
-        <div><label for="eAmount">Menge (optional)</label><input id="eAmount" inputmode="decimal" placeholder="z. B. 80"></div>
-        <div><label for="eUnit">Einheit</label>
-          <select id="eUnit"><option value="g">g</option><option value="ml">ml</option><option value="Stk">Stück</option><option value="Portion">Portion</option></select></div>
+        <label>Menge (optional)<input id="eAmount" inputmode="decimal" placeholder="z. B. 80"></label>
+        <label>Einheit<select id="eUnit"><option value="g">g</option><option value="ml">ml</option><option value="Stk">Stück</option><option value="Portion">Portion</option></select></label>
       </div>
-      <p class="hint hidden" id="per100Hint"></p>
       <div class="grid4">
-        <div><label for="eKcal">kcal</label><input id="eKcal" inputmode="decimal" required></div>
-        <div><label for="eP">Protein g</label><input id="eP" inputmode="decimal"></div>
-        <div><label for="eF">Fett g</label><input id="eF" inputmode="decimal"></div>
-        <div><label for="eC">KH g</label><input id="eC" inputmode="decimal"></div>
+        <label>kcal<input id="eKcal" inputmode="decimal"></label>
+        <label>Protein g<input id="eP" inputmode="decimal"></label>
+        <label>Fett g<input id="eF" inputmode="decimal"></label>
+        <label>KH g<input id="eC" inputmode="decimal"></label>
       </div>
-      <label for="eMeal">Mahlzeit</label>
-      <select id="eMeal"></select>
-      <div class="row"><input type="checkbox" id="eSaveFood"><label for="eSaveFood">Auch unter „Meine Lebensmittel“ speichern</label></div>
+      <label>Mahlzeit<select id="eMeal"></select></label>
+      <label class="check"><input type="checkbox" id="eSaveFood"> Auch unter „Meine Lebensmittel“ speichern</label>
     </div>
-
     <div class="actions">
-      <button type="button" class="danger hidden" id="eDelete">Löschen</button>
-      <button type="button" id="eCancel">Abbrechen</button>
-      <button type="submit" class="primary" id="eSave">Speichern</button>
+      <button type="button" class="btn danger hidden" id="eDelete">Löschen</button>
+      <button type="button" class="btn" id="eCancel">Abbrechen</button>
+      <button type="submit" class="btn primary" id="eSave">Speichern</button>
     </div>
   </form>
 </dialog>
 
-<!-- Meine Lebensmittel -->
+<!-- Menge -->
+<dialog id="qtyDlg">
+  <form class="dlg" id="qtyForm">
+    <h3 id="qtyTitle"></h3>
+    <p class="muted small" id="qtyInfo"></p>
+    <label><span id="qtyLbl">Menge</span><input id="qtyVal" inputmode="decimal"></label>
+    <p id="qtyPreview"></p>
+    <label>Mahlzeit<select id="qtyMeal"></select></label>
+    <div class="actions">
+      <button type="button" class="btn" id="qtyCancel">Abbrechen</button>
+      <button type="submit" class="btn primary">Hinzufügen</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Lebensmittel -->
 <dialog id="foodsDlg">
   <div class="dlg">
     <h3>Meine Lebensmittel</h3>
-    <p class="hint">Werte pro 100 g / 100 ml (oder pro Stück/Portion). Beim Eintragen gibst du dann nur noch die Menge ein.</p>
     <form id="foodForm">
       <input type="hidden" id="fId">
-      <label for="fName">Name</label><input id="fName" required autocomplete="off">
-      <label for="fBase">Werte beziehen sich auf</label>
-      <select id="fBase"><option value="100g">100 g</option><option value="100ml">100 ml</option><option value="Stk">1 Stück</option><option value="Portion">1 Portion</option></select>
+      <label>Name<input id="fName" autocomplete="off" maxlength="200"></label>
+      <label>Werte beziehen sich auf<select id="fBase"><option value="100g">100 g</option><option value="100ml">100 ml</option><option value="Stk">1 Stück</option><option value="Portion">1 Portion</option></select></label>
       <div class="grid4">
-        <div><label for="fKcal">kcal</label><input id="fKcal" inputmode="decimal" required></div>
-        <div><label for="fP">Protein g</label><input id="fP" inputmode="decimal"></div>
-        <div><label for="fF">Fett g</label><input id="fF" inputmode="decimal"></div>
-        <div><label for="fC">KH g</label><input id="fC" inputmode="decimal"></div>
+        <label>kcal<input id="fKcal" inputmode="decimal"></label>
+        <label>Protein g<input id="fP" inputmode="decimal"></label>
+        <label>Fett g<input id="fF" inputmode="decimal"></label>
+        <label>KH g<input id="fC" inputmode="decimal"></label>
       </div>
       <div class="actions">
-        <button type="button" class="danger hidden" id="fDelete">Löschen</button>
-        <button type="button" id="fReset">Neu</button>
-        <button type="submit" class="primary">Lebensmittel speichern</button>
+        <button type="button" class="btn danger hidden" id="fDelete">Löschen</button>
+        <button type="button" class="btn" id="fReset">Neu</button>
+        <button type="submit" class="btn primary">Speichern</button>
       </div>
     </form>
     <div class="list" id="foodList"></div>
-    <div class="actions"><button type="button" id="foodsClose">Schließen</button></div>
+    <div class="actions"><button type="button" class="btn" id="foodsClose">Schließen</button></div>
   </div>
 </dialog>
 
-<!-- Menge für gespeichertes Lebensmittel -->
-<dialog id="qtyDlg">
-  <form class="dlg" method="dialog" id="qtyForm">
-    <h3 id="qtyTitle"></h3>
-    <p class="hint" id="qtyInfo"></p>
-    <label for="qtyVal" id="qtyLbl">Menge</label>
-    <input id="qtyVal" inputmode="decimal" required>
-    <p id="qtyPreview"></p>
-    <label for="qtyMeal">Mahlzeit</label>
-    <select id="qtyMeal"></select>
+<!-- Gewichtsliste -->
+<dialog id="wListDlg">
+  <div class="dlg">
+    <h3>Gewichtseinträge</h3>
+    <div class="list tall" id="wList"></div>
+    <div class="actions"><button type="button" class="btn" id="wListClose">Schließen</button></div>
+  </div>
+</dialog>
+
+<!-- Passwort-Abfrage (Ändern, Import) -->
+<dialog id="pwDlg">
+  <form class="dlg" id="pwForm" autocomplete="off">
+    <h3 id="pwTitle"></h3>
+    <p class="muted small" id="pwText"></p>
+    <input type="text" name="username" autocomplete="username" value="Gesundheit-App" class="sr-only" tabindex="-1" aria-hidden="true">
+    <label id="pwOldWrap">Aktuelles Passwort<input type="password" id="pwOld" autocomplete="current-password"></label>
+    <label id="pwNewWrap">Neues Passwort<input type="password" id="pwNew" autocomplete="new-password"></label>
+    <label id="pwNew2Wrap">Neues Passwort wiederholen<input type="password" id="pwNew2" autocomplete="new-password"></label>
+    <p class="err" id="pwErr" role="alert"></p>
     <div class="actions">
-      <button type="button" id="qtyCancel">Abbrechen</button>
-      <button type="submit" class="primary">Hinzufügen</button>
+      <button type="button" class="btn" id="pwCancel">Abbrechen</button>
+      <button type="submit" class="btn primary" id="pwOk">OK</button>
     </div>
   </form>
 </dialog>
 
-<!-- Ziele & Backup -->
-<dialog id="settingsDlg">
-  <form class="dlg" method="dialog" id="settingsForm">
-    <h3>Tagesziele</h3>
-    <div class="grid4">
-      <div><label for="gKcal">kcal</label><input id="gKcal" inputmode="decimal"></div>
-      <div><label for="gP">Protein g</label><input id="gP" inputmode="decimal"></div>
-      <div><label for="gF">Fett g</label><input id="gF" inputmode="decimal"></div>
-      <div><label for="gC">KH g</label><input id="gC" inputmode="decimal"></div>
-    </div>
-    <p class="hint">Leer lassen = kein Ziel. Die Werte legst du selbst fest; die App rechnet sie nicht aus.</p>
-    <h3 style="margin-top:18px">Backup</h3>
-    <p class="hint">Die Daten liegen nur auf diesem iPhone. Exportiere ab und zu eine Sicherung (z. B. in die Dateien-App / iCloud Drive).</p>
-    <div class="toolbar">
-      <button type="button" id="exportBtn">Daten exportieren</button>
-      <button type="button" id="importBtn">Daten importieren</button>
-    </div>
-    <input type="file" id="importFile" accept="application/json,.json" class="hidden">
-    <p class="hint" id="storageInfo"></p>
-    <div class="actions">
-      <button type="button" id="settingsCancel">Abbrechen</button>
-      <button type="submit" class="primary">Speichern</button>
-    </div>
-  </form>
-</dialog>
-
-<div class="toast" id="toast"></div>
-
+<div class="toast" id="toast" role="status"></div>
+<script src="crypto.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
