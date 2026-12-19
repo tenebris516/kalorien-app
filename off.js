@@ -25,7 +25,7 @@
     return {
       code: CODE_RE.test(String(p.code)) ? String(p.code) : null,
       name: full.slice(0, 200),
-      base: /ml|cl|\bl\b/i.test(qty) ? '100ml' : '100g',
+      base: '100g', // OFF liefert Nährwerte als *_100g; ob die Packung pro 100 ml angibt, ist nicht sicher erkennbar
       kcal, p: nz(n.proteins_100g), f: nz(n.fat_100g), c: nz(n.carbohydrates_100g),
     };
   }
