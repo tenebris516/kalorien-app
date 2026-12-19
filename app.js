@@ -121,7 +121,7 @@
 
   // ================= Sperrbildschirm =================
   let failCount = 0, lockedUntil = 0;
-  function showLock() {
+  function showLock(autoFace) {
     const hasVault = !!storedVault();
     $('app').classList.add('hidden'); $('lock').classList.remove('hidden');
     document.querySelectorAll('dialog[open]').forEach((d) => d.close());
@@ -132,12 +132,39 @@
     $('lockText').textContent = hasVault ? 'Bitte Passwort eingeben.' : 'Lege ein Passwort fest. Damit werden deine Daten auf diesem Gerät verschlüsselt.';
     $('lockHint').textContent = hasVault ? '' : `Mindestens ${MIN_PW} Zeichen. Wenn du es vergisst, sind die Daten nicht wiederherstellbar, nur über ein Backup mit dem dazu gehörenden Passwort.`;
     $('resetAllBtn').classList.toggle('hidden', !hasVault);
+    const pk = Vault.hasPasskey(storedVault());
+    $('faceBtn').classList.toggle('hidden', !pk);
+    if (pk) $('lockText').textContent = 'Mit Face ID oder Passwort entsperren.';
+    if (pk && autoFace) unlockFace();
   }
-  function lock() {
+  function lock(ev, autoFace) {
+    if (key && key.raw) key.raw.fill(0); // Datenschlüssel im Speicher überschreiben
     key = null; db = null;
     $('meals').replaceChildren(); // keine Daten im sichtbaren DOM lassen
-    showLock();
+    showLock(autoFace);
   }
+  function afterUnlock() {
+    failCount = 0;
+    $('pw1').value = ''; $('pw2').value = ''; $('lockErr').textContent = '';
+    $('lock').classList.add('hidden'); $('app').classList.remove('hidden');
+    current = today(); showPage('pageDiary'); renderAll(); setTimeout(autoSync, 300);
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  }
+  let faceBusy = false;
+  async function unlockFace() {
+    const vault = storedVault();
+    if (faceBusy || key || !Vault.hasPasskey(vault)) return;
+    faceBusy = true; $('lockErr').textContent = '';
+    try {
+      const prf = await Passkey.getPrf(vault.pk.cred, vault.pk.prfSalt);
+      const r = await Vault.openWithPrf(vault, prf); prf.fill(0);
+      key = r.k; db = sanitize(r.data); afterUnlock();
+    } catch (e) {
+      if (e && e.name === 'NotAllowedError') $('lockErr').textContent = 'Face ID abgebrochen. Tippe auf „Mit Face ID entsperren“ oder nutze dein Passwort.';
+      else $('lockErr').textContent = 'Face ID hat nicht funktioniert. Bitte Passwort verwenden.';
+    } finally { faceBusy = false; }
+  }
+  $('faceBtn').addEventListener('click', unlockFace);
   $('lockForm').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const pw = $('pw1').value, vault = storedVault();
@@ -149,6 +176,7 @@
         try {
           const r = await Vault.open(vault, pw);
           key = r.k; db = sanitize(r.data); failCount = 0;
+          if (r.upgraded) await save(); // altes Speicherformat auf neues umstellen
         } catch (e) {
           failCount++;
           if (failCount >= 5) lockedUntil = Date.now() + Math.min(300, 15 * 2 ** (failCount - 5)) * 1000;
@@ -162,10 +190,7 @@
         await save();
         localStorage.removeItem(LEGACY_FOOD); localStorage.removeItem(LEGACY_WEIGHT);
       }
-      $('pw1').value = ''; $('pw2').value = '';
-      $('lock').classList.add('hidden'); $('app').classList.remove('hidden');
-      current = today(); showPage('pageDiary'); renderAll(); setTimeout(autoSync, 300);
-      if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+      afterUnlock();
     } finally { $('lockBtn').disabled = false; }
   });
   $('resetAllBtn').addEventListener('click', () => {
@@ -175,7 +200,7 @@
   let hiddenAt = 0;
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { hiddenAt = Date.now(); return; }
-    if (key && hiddenAt && Date.now() - hiddenAt > LOCK_AFTER_MS) { lock(); return; }
+    if (key && hiddenAt && Date.now() - hiddenAt > LOCK_AFTER_MS) { lock(null, true); return; }
     if (key) { renderAll(); autoSync(); }
   });
 
@@ -755,6 +780,7 @@
   }
   ['pSex', 'pBirth', 'pAct', 'pDef', 'gHeight', 'gWeight'].forEach((id) => $(id).addEventListener('input', renderCalcBox));
   function fillSettings() {
+    renderFaceInfo();
     const s = (v) => (v == null ? '' : String(v)), p = db.profile;
     $('pSex').value = p.sex || ''; $('pBirth').value = p.birth || ''; $('pBirth').max = today();
     $('pAct').value = String(p.activity); $('pDef').value = String(p.deficit);
@@ -776,7 +802,29 @@
     db.profile = { sex: f.sex, birth: f.birth, activity: f.activity, deficit: f.deficit, mode: kcalMode };
     save(); renderDiary(); renderCalcBox(); toast('Gespeichert');
   });
-  $('lockNowBtn').addEventListener('click', lock);
+  $('lockNowBtn').addEventListener('click', () => lock());
+  // ----- Face ID -----
+  async function renderFaceInfo() {
+    const on = !!(key && key.pk);
+    $('faceSetupBtn').textContent = on ? 'Face ID entfernen' : 'Face ID einrichten';
+    if (on) { $('faceInfo').textContent = 'Face ID ist eingerichtet. Beim Öffnen fragt die App automatisch danach; das Passwort funktioniert weiterhin.'; return; }
+    $('faceInfo').textContent = (await Passkey.supported()) ? 'Entsperren per Face ID über einen Passkey im iCloud-Schlüsselbund. Dein Passwort bleibt als Ersatz bestehen.' : 'Auf diesem Gerät/Browser ist kein Face ID / Passkey verfügbar.';
+  }
+  $('faceSetupBtn').addEventListener('click', async () => {
+    if (!key) return;
+    if (key.pk) {
+      confirmDelete('Face ID wird für diese App entfernt. Du entsperrst dann nur noch mit dem Passwort. Den Passkey selbst kannst du zusätzlich in der Passwörter-App löschen.', async () => { Vault.clearPasskey(key); await save(); renderFaceInfo(); toast('Face ID entfernt'); });
+      return;
+    }
+    $('faceSetupBtn').disabled = true;
+    try {
+      const r = await Passkey.register();
+      await Vault.setPasskey(key, r.prf, r.credId, r.salt); r.prf.fill(0);
+      await save(); toast('Face ID eingerichtet');
+    } catch (e) {
+      toast(e && e.message === 'noprf' ? 'Dein Gerät unterstützt Face ID für diese App nicht (PRF fehlt).' : e && e.name === 'NotAllowedError' ? 'Abgebrochen' : 'Face ID konnte nicht eingerichtet werden');
+    } finally { $('faceSetupBtn').disabled = false; renderFaceInfo(); }
+  });
   $('wipeBtn').addEventListener('click', () => {
     if (!confirm('Alle Daten auf diesem Gerät endgültig löschen? Das kann nicht rückgängig gemacht werden.')) return;
     if (!confirm('Wirklich? Ohne Backup sind die Daten danach weg.')) return;
@@ -803,8 +851,8 @@
         try { await Vault.open(storedVault(), $('pwOld').value); } catch (err) { $('pwErr').textContent = 'Aktuelles Passwort ist falsch.'; return; }
         if ($('pwNew').value.length < MIN_PW) { $('pwErr').textContent = `Neues Passwort: mindestens ${MIN_PW} Zeichen.`; return; }
         if ($('pwNew').value !== $('pwNew2').value) { $('pwErr').textContent = 'Die neuen Passwörter stimmen nicht überein.'; return; }
-        key = await Vault.newKey($('pwNew').value); await save();
-        $('pwDlg').close(); toast('Passwort geändert. Ältere Backups brauchen weiter das alte Passwort.');
+        await Vault.setPassword(key, $('pwNew').value); await save();
+        $('pwDlg').close(); toast('Passwort geändert. Ältere Backups brauchen weiter das alte Passwort.'); renderFaceInfo();
       } else {
         let r; try { r = await Vault.open(pwVault, $('pwOld').value); } catch (err) { $('pwErr').textContent = 'Passwort falsch oder Datei beschädigt.'; return; }
         db = sanitize(r.data); await save(); $('pwDlg').close(); renderAll(); fillSettings(); toast('Backup importiert');
@@ -1085,6 +1133,6 @@
   if (!window.crypto || !crypto.subtle) {
     $('lockText').textContent = 'Dieser Browser unterstützt die nötige Verschlüsselung nicht (HTTPS erforderlich).';
     $('lockForm').classList.add('hidden');
-  } else showLock();
+  } else showLock(true);
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

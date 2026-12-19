@@ -30,6 +30,7 @@
       <p class="err" id="lockErr" role="alert"></p>
       <button type="submit" class="btn primary wide" id="lockBtn">Entsperren</button>
     </form>
+    <button type="button" class="btn wide hidden" id="faceBtn">Mit Face ID entsperren</button>
     <p class="muted small" id="lockHint"></p>
     <button type="button" class="btn link" id="resetAllBtn">Passwort vergessen? Alles löschen</button>
   </div>
@@ -216,6 +217,8 @@
     <div class="card">
       <h2>Sicherheit</h2>
       <p class="muted small">Deine Daten liegen nur auf diesem Gerät und sind mit deinem Passwort verschlüsselt (AES-256-GCM, Schlüssel per PBKDF2 mit 600.000 Durchläufen). Das Passwort selbst wird nirgends gespeichert. Die App sperrt sich nach 5 Minuten im Hintergrund.</p>
+      <p class="muted small" id="faceInfo"></p>
+      <button class="btn wide" id="faceSetupBtn">Face ID einrichten</button>
       <button class="btn wide" id="lockNowBtn">Jetzt sperren</button>
       <button class="btn wide" id="changePwBtn">Passwort ändern</button>
     </div>
@@ -444,6 +447,7 @@
 <div class="toast" id="toast" role="status"></div>
 <script src="vendor/barcode-detector-3.2.6.js"></script>
 <script src="crypto.js"></script>
+<script src="passkey.js"></script>
 <script src="off.js"></script>
 <script src="sync.js"></script>
 <script src="app.js"></script>
