@@ -169,3 +169,7 @@ dialog.confirm { width: min(380px, 90vw); }
 .burn .sum span { color: var(--text); }
 .burn b.neg { color: var(--red); } .burn b.pos { color: var(--green); }
 .warn { color: #e5a94b; }
+
+/* Protein-Status */
+#stProtein.st-ok { color: var(--green); } #stProtein.st-warn { color: #f2c94c; } #stProtein.st-bad { color: var(--red); }
+.track i.p.st-ok { background: var(--green); } .track i.p.st-warn { background: #f2c94c; } .track i.p.st-bad { background: var(--red); }

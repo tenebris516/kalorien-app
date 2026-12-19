@@ -314,12 +314,14 @@
     } else { $('ringNum').textContent = fmt0(sum.kcal); $('ringLbl').textContent = 'kcal gegessen'; }
     $('stEaten').textContent = fmt0(sum.kcal);
     $('stProtein').textContent = fmt(sum.p) + ' g';
+    const ps = entries.length ? proteinStatus(sum.p) : null;
+    ['ok', 'warn', 'bad'].forEach((c) => { $('stProtein').classList.toggle('st-' + c, ps === c); $('dayBarP').classList.toggle('st-' + c, ps === c); });
     $('stGoal').textContent = g.kcal ? fmt0(g.kcal) : '–';
     $('stGoal').nextElementSibling.textContent = g.kcal && bonus.total ? 'Ziel inkl. Bonus' : 'Ziel';
     $('dayC').textContent = fmt(sum.c) + (g.c ? ` / ${fmt(g.c)} g` : ' g');
     $('dayP').textContent = fmt(sum.p) + (g.p ? ` / ${fmt(g.p)} g` : ' g');
     $('dayF').textContent = fmt(sum.f) + (g.f ? ` / ${fmt(g.f)} g` : ' g');
-    const tg = sum.c + sum.p + sum.f; setBar($('dayBarC'), sum.c, null, tg); setBar($('dayBarP'), sum.p, g.p, tg); setBar($('dayBarF'), sum.f, null, tg);
+    const tg = sum.c + sum.p + sum.f; setBar($('dayBarC'), sum.c, null, tg); setBar($('dayBarP'), sum.p, g.p, tg); $('dayBarP').parentElement.classList.remove('over'); setBar($('dayBarF'), sum.f, null, tg);
 
     renderBurn(current);
 
@@ -635,7 +637,7 @@
   });
 
   // ================= Ergebnisse =================
-  const ranges = { kcal: 'week', macro: 'week', weight: 'week', bmi: 'week' };
+  const ranges = { protein: 'week', kcal: 'week', macro: 'week', weight: 'week', bmi: 'week' };
   document.querySelectorAll('.seg[data-chart]').forEach((seg) => seg.addEventListener('click', (e) => {
     const b = e.target.closest('button[data-r]'); if (!b) return;
     ranges[seg.dataset.chart] = b.dataset.r;
@@ -666,24 +668,62 @@
     svg.appendChild(el('line', { x1: f.pl, x2: f.W - f.pr, y1: yy, y2: yy, stroke: '#d9d9dc', 'stroke-width': 1.5, 'stroke-dasharray': '6 5' }));
     svg.appendChild(el('text', { x: f.W - f.pr, y: yy - 6, 'text-anchor': 'end' }, text));
   }
+  // Tagesziel inkl. Verbrauch = Ziel + in Aktivität verbrannte kcal (Garmin / Footbar-Schätzung)
+  const goalInclFor = (iso) => { const g = kcalGoalFor(iso); return g ? g + burnBonus(iso).total : null; };
   function renderKcal() {
     const svg = $('chartKcal'), f = chartFrame(svg), bs = buckets(ranges.kcal);
-    const vals = bs.map((b) => mean(b.days.filter((d) => db.days[d]).map((d) => totals(db.days[d]).kcal)));
+    const vals = bs.map((b) => { const ds = b.days.filter((d) => db.days[d]); return ds.length ? { eat: mean(ds.map((d) => totals(db.days[d]).kcal)), goal: ds.every((d) => goalInclFor(d)) ? mean(ds.map(goalInclFor)) : null } : null; });
     const goal = kcalGoalFor(today());
-    const hi = Math.ceil(Math.max(1000, goal || 0, ...vals.filter((v) => v != null)) * 1.1 / 1000) * 1000;
+    const hi = Math.ceil(Math.max(1000, goal || 0, ...vals.filter(Boolean).flatMap((v) => [v.eat, v.goal || 0])) * 1.1 / 1000) * 1000;
     const y = (v) => f.pt + (1 - v / hi) * (f.H - f.pt - f.pb);
     yAxis(svg, f, 0, hi, y, fmt0);
     const slot = (f.W - f.pl - f.pr) / bs.length, bw = Math.max(3, Math.min(34, slot * 0.6));
     bs.forEach((b, i) => {
-      const cx = f.pl + slot * (i + 0.5);
+      const cx = f.pl + slot * (i + 0.5), v = vals[i];
       svg.appendChild(el('rect', { x: cx - bw / 2, y: f.pt, width: bw, height: f.H - f.pt - f.pb, rx: bw / 2, fill: '#26262a' }));
-      if (vals[i]) { const yy = y(vals[i]); svg.appendChild(el('rect', { x: cx - bw / 2, y: yy, width: bw, height: Math.max(bw, f.H - f.pb - yy), rx: bw / 2, fill: goal && vals[i] > goal ? '#e5534b' : '#4a6cf7' })); }
+      if (v && v.eat) {
+        const yy = y(v.eat);
+        const col = v.goal == null ? '#4a6cf7' : v.eat <= v.goal ? '#5ac86e' : '#e5534b';
+        svg.appendChild(el('rect', { x: cx - bw / 2, y: yy, width: bw, height: Math.max(bw, f.H - f.pb - yy), rx: bw / 2, fill: col }));
+      }
+      // Markierung: Tagesziel inkl. Verbrauch
+      if (v && v.goal) svg.appendChild(el('line', { x1: cx - bw / 2 - 4, x2: cx + bw / 2 + 4, y1: y(v.goal), y2: y(v.goal), stroke: '#f2f2f4', 'stroke-width': 3, 'stroke-linecap': 'round' }));
       if (b.label) svg.appendChild(el('text', { x: cx, y: f.H - 6, 'text-anchor': 'middle' }, b.label));
     });
     if (goal) goalLine(svg, f, y(goal), `Ziel ${fmt0(goal)}`);
     const all = bs.flatMap((b) => b.days).filter((d) => db.days[d]);
     $('kcalAvg').textContent = all.length ? fmt0(mean(all.map((d) => totals(db.days[d]).kcal))) : '–';
     $('kcalDays').textContent = all.length;
+    const t = today(), gi = goalInclFor(t);
+    $('kcalGoalBase').textContent = goal ? fmt0(goal) : '–';
+    $('kcalGoalIncl').textContent = gi ? fmt0(gi) : '–';
+  }
+  // Protein-Status: grün ab Ziel (Zielgewicht × 1,6), gelb ab Zielgewicht × 1,0, darunter rot
+  function proteinStatus(g) {
+    if (db.goalKg == null) return null;
+    return g >= proteinGoal() ? 'ok' : g >= db.goalKg ? 'warn' : 'bad';
+  }
+  const STATUS_COL = { ok: '#5ac86e', warn: '#f2c94c', bad: '#e5534b' };
+  function renderProtein() {
+    const svg = $('chartProtein'), f = chartFrame(svg), bs = buckets(ranges.protein);
+    if (db.goalKg == null) { svg.appendChild(el('text', { x: f.W / 2, y: f.H / 2, 'text-anchor': 'middle' }, 'Bitte unter Einstellungen ein Zielgewicht eintragen')); $('protInfo').textContent = ''; return; }
+    const goal = proteinGoal(), min = db.goalKg;
+    const vals = bs.map((b) => { const ds = b.days.filter((d) => db.days[d]); return ds.length ? mean(ds.map((d) => totals(db.days[d]).p)) : null; });
+    const hi = Math.ceil(Math.max(goal, ...vals.filter((v) => v != null)) * 1.15 / 50) * 50;
+    const y = (v) => f.pt + (1 - v / hi) * (f.H - f.pt - f.pb);
+    yAxis(svg, f, 0, hi, y, fmt0);
+    const slot = (f.W - f.pl - f.pr) / bs.length, bw = Math.max(3, Math.min(34, slot * 0.6));
+    bs.forEach((b, i) => {
+      const cx = f.pl + slot * (i + 0.5), v = vals[i];
+      svg.appendChild(el('rect', { x: cx - bw / 2, y: f.pt, width: bw, height: f.H - f.pt - f.pb, rx: bw / 2, fill: '#26262a' }));
+      if (v) { const yy = y(v); svg.appendChild(el('rect', { x: cx - bw / 2, y: yy, width: bw, height: Math.max(bw, f.H - f.pb - yy), rx: bw / 2, fill: STATUS_COL[proteinStatus(v)] })); }
+      if (b.label) svg.appendChild(el('text', { x: cx, y: f.H - 6, 'text-anchor': 'middle' }, b.label));
+    });
+    goalLine(svg, f, y(goal), `Ziel ${fmt0(goal)} g`);
+    svg.appendChild(el('line', { x1: f.pl, x2: f.W - f.pr, y1: y(min), y2: y(min), stroke: '#e5534b', 'stroke-width': 1, 'stroke-dasharray': '2 4' }));
+    const days = bs.flatMap((b) => b.days).filter((d) => db.days[d]);
+    const cnt = { ok: 0, warn: 0, bad: 0 }; days.forEach((d) => { cnt[proteinStatus(totals(db.days[d]).p)]++; });
+    $('protInfo').textContent = days.length ? `Ziel erreicht an ${cnt.ok} von ${days.length} Tagen · knapp darunter: ${cnt.warn} · zu wenig: ${cnt.bad}. Grün ab ${fmt0(goal)} g (Zielgewicht × 1,6), gelb ab ${fmt0(min)} g (× 1,0), darunter rot.` : 'Keine Einträge in diesem Zeitraum.';
   }
   function renderMacro() {
     const days = buckets(ranges.macro).flatMap((b) => b.days).filter((d) => db.days[d]);
@@ -738,7 +778,7 @@
   }
   function renderStats() {
     if (!db) return;
-    renderKcal(); renderMacro();
+    renderKcal(); renderProtein(); renderMacro();
     lineChart('chartWeight', ranges.weight, (kg) => kg, db.goalKg, db.goalKg != null ? `Zielgewicht (${fmt1(db.goalKg)} kg)` : '', fmt1, 0.5);
     weightMeans();
     if (db.heightCm) {

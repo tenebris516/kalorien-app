@@ -102,7 +102,17 @@
       <div class="kpis">
         <div><b id="kcalAvg">–</b><span>Ø kcal / Tag</span></div>
         <div><b id="kcalDays">0</b><span>Tage erfasst</span></div>
+        <div><b id="kcalGoalBase">–</b><span>Ziel</span></div>
+        <div><b id="kcalGoalIncl">–</b><span>Tagesziel heute inkl. Verbrauch</span></div>
       </div>
+      <p class="muted small">Weißer Strich = Tagesziel inkl. Verbrauch (Ziel + verbrannte Aktivitäts-kcal). Grün = darunter oder gleich, rot = darüber. Gestrichelt = Ziel ohne Verbrauch.</p>
+    </div>
+
+    <div class="card">
+      <h2>Protein</h2>
+      <div class="seg" data-chart="protein"><button data-r="week" class="on">Woche</button><button data-r="month">Monat</button><button data-r="year">Jahr</button></div>
+      <svg id="chartProtein" class="chart" aria-label="Proteindiagramm"></svg>
+      <p class="muted small" id="protInfo"></p>
     </div>
 
     <div class="card">
