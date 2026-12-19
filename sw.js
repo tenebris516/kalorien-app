@@ -1,5 +1,5 @@
 // Offline-Cache. Bei Änderungen an der App die Versionsnummer erhöhen.
-const CACHE = 'gesundheit-v13';
+const CACHE = 'gesundheit-v14';
 const FILES = ['./', './index.html', './style.css', './crypto.js', './off.js', './sync.js', './app.js', './vendor/barcode-detector-3.2.6.js', './vendor/zxing_reader.wasm', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {

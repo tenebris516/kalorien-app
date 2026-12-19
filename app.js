@@ -30,6 +30,9 @@
   const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
   const validDate = (s) => typeof s === 'string' && DATE_RE.test(s) && isoDate(toD(s)) === s;
 
+  // Sicherheitsabfrage vor jedem Löschen ("Bist du sicher?")
+  let confirmAction = null;
+  function confirmDelete(text, action) { $('confirmText').textContent = text; confirmAction = action; $('confirmDlg').showModal(); }
   function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2400); }
 
   // ================= Datenmodell + strenge Prüfung =================
@@ -175,6 +178,9 @@
     if (key && hiddenAt && Date.now() - hiddenAt > LOCK_AFTER_MS) { lock(); return; }
     if (key) { renderAll(); autoSync(); }
   });
+
+  $('confirmNo').addEventListener('click', () => { confirmAction = null; $('confirmDlg').close(); });
+  $('confirmYes').addEventListener('click', () => { const a = confirmAction; confirmAction = null; $('confirmDlg').close(); if (a) a(); });
 
   // ================= Navigation =================
   let current = today();
@@ -407,7 +413,10 @@
   $('pickSearch').addEventListener('input', renderPick);
   $('entryModeSeg').addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (b) setMode(b.dataset.mode); });
   $('eCancel').addEventListener('click', () => $('entryDlg').close());
-  $('eDelete').addEventListener('click', () => { setDayEntries(current, dayEntries(current).filter((e) => e.id !== editId)); $('entryDlg').close(); renderDiary(); toast('Gelöscht'); });
+  $('eDelete').addEventListener('click', () => {
+    const id = editId, e = dayEntries(current).find((x) => x.id === id); if (!e) return;
+    confirmDelete(`„${e.name}“ wird aus diesem Tag gelöscht.`, () => { setDayEntries(current, dayEntries(current).filter((x) => x.id !== id)); $('entryDlg').close(); renderDiary(); toast('Gelöscht'); });
+  });
   $('entryForm').addEventListener('submit', (ev) => {
     ev.preventDefault(); if (mode !== 'manual') return;
     const vals = ['eAmount', 'eKcal', 'eP', 'eF', 'eC'].map((id) => numOrNull($(id).value));
@@ -556,17 +565,13 @@
   // Sicherheitsabfrage vor dem Löschen
   function askDelete(id) {
     const f = db.foods.find((x) => x.id === id); if (!f) return;
-    $('confirmText').textContent = `„${f.name}“ wird aus deinen Lebensmitteln gelöscht. Bereits eingetragene Mahlzeiten bleiben erhalten.`;
-    $('confirmDlg').dataset.id = id; $('confirmDlg').showModal();
+    confirmDelete(`„${f.name}“ wird aus deinen Lebensmitteln gelöscht. Bereits eingetragene Mahlzeiten bleiben erhalten.`, () => {
+      if (!db.foods.some((x) => x.id === id)) return;
+      db.foods = db.foods.filter((x) => x.id !== id); save();
+      if ($('fId').value === id) resetFoodForm();
+      renderFoods(); toast('Gelöscht');
+    });
   }
-  $('confirmNo').addEventListener('click', () => $('confirmDlg').close());
-  $('confirmYes').addEventListener('click', () => {
-    const id = $('confirmDlg').dataset.id; $('confirmDlg').close();
-    if (!db.foods.some((f) => f.id === id)) return;
-    db.foods = db.foods.filter((f) => f.id !== id); save();
-    if ($('fId').value === id) resetFoodForm();
-    renderFoods(); toast('Gelöscht');
-  });
   $('foodList').addEventListener('click', (ev) => { const d = ev.target.closest('[data-del]'); if (d) { askDelete(d.dataset.del); return; } const r = ev.target.closest('.pick'); if (r) resetFoodForm(db.foods.find((f) => f.id === r.dataset.id)); });
   $('fDelete').addEventListener('click', () => askDelete($('fId').value));
   $('foodForm').addEventListener('submit', (ev) => {
