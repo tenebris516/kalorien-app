@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://world.openfoodfacts.org; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://world.openfoodfacts.org https://gesundheit-worker.marvin-haensli.workers.dev; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -130,6 +130,34 @@
     </div>
   </section>
 
+  <!-- Sport -->
+  <section class="page hidden" id="pageSport">
+    <header class="top title"><h1>Sport</h1></header>
+    <div class="card">
+      <button class="btn primary wide" id="syncBtn">Synchronisieren</button>
+      <p class="muted small" id="syncInfo"></p>
+      <p class="muted small pre" id="syncStatus" role="status"></p>
+    </div>
+    <div class="card">
+      <h2>Diese Woche</h2>
+      <div class="kpis four">
+        <div><b id="spCount">0</b><span>Einheiten</span></div>
+        <div><b id="spTime">–</b><span>Trainingszeit</span></div>
+        <div><b id="spDist">–</b><span>Distanz</span></div>
+        <div><b id="spKcal">–</b><span>aktive kcal (Garmin)</span></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Aktivitäten</h2>
+      <div class="list tall" id="actList"></div>
+      <p class="muted small">Fußball-Statistiken: stats powered by Footbar.</p>
+    </div>
+    <div class="card">
+      <h2>Schlaf &amp; Tageswerte</h2>
+      <div class="list" id="dayList"></div>
+    </div>
+  </section>
+
   <!-- Einstellungen -->
   <section class="page hidden" id="pageSettings">
     <header class="top title"><h1>Einstellungen</h1></header>
@@ -168,6 +196,18 @@
     </div>
 
     <div class="card">
+      <h2>Verbindungen</h2>
+      <p class="muted small">Garmin und Footbar werden über deinen eigenen Server-Teil (Cloudflare) abgefragt. Die Schlüssel dafür liegen nur dort. Die App schickt nur ihren Zugangscode mit.</p>
+      <p class="small" id="connToken"></p>
+      <button class="btn wide" id="connTokenBtn">Zugangscode erzeugen</button>
+      <button class="btn wide" id="connTestBtn">Verbindung testen</button>
+      <button class="btn wide" id="connFootbarBtn">Mit Footbar verbinden</button>
+      <button class="btn wide danger" id="connFootbarOff">Footbar trennen</button>
+      <label class="check"><input type="checkbox" id="connGarminWeight"> Gewicht von Garmin übernehmen (nur Tage ohne eigenen Eintrag)</label>
+      <p class="muted small pre" id="connResult" role="status"></p>
+    </div>
+
+    <div class="card">
       <h2>Sicherheit</h2>
       <p class="muted small">Deine Daten liegen nur auf diesem Gerät und sind mit deinem Passwort verschlüsselt (AES-256-GCM, Schlüssel per PBKDF2 mit 600.000 Durchläufen). Das Passwort selbst wird nirgends gespeichert. Die App sperrt sich nach 5 Minuten im Hintergrund.</p>
       <button class="btn wide" id="lockNowBtn">Jetzt sperren</button>
@@ -191,6 +231,7 @@
   <nav class="tabbar">
     <button data-page="pageDiary" class="on"><span class="ti">⌂</span>Tagebuch</button>
     <button data-page="pageStats"><span class="ti">↗</span>Ergebnisse</button>
+    <button data-page="pageSport"><span class="ti">⚽</span>Sport</button>
     <button data-page="pageSettings"><span class="ti">⚙</span>Einstellungen</button>
   </nav>
 </div>
@@ -368,10 +409,25 @@
   </form>
 </dialog>
 
+<!-- Zugangscode anzeigen -->
+<dialog id="tokenDlg">
+  <div class="dlg">
+    <h3>Zugangscode</h3>
+    <p class="muted small">Dieser Code wird nur jetzt angezeigt. Trage ihn in Cloudflare ein:<br>Workers &amp; Pages → gesundheit-worker → Settings → Variables and Secrets → Add → Typ <b>Secret</b>, Name <b>APP_TOKEN</b>, Code einfügen → Deploy.</p>
+    <input id="tokenOut" readonly autocomplete="off" spellcheck="false" aria-label="Zugangscode">
+    <p class="muted small">Nicht in Chats, Mails oder Notizen speichern. Danach „Verbindung testen“ tippen.</p>
+    <div class="actions">
+      <button type="button" class="btn" id="tokenCopy">Kopieren</button>
+      <button type="button" class="btn primary" id="tokenDone">Fertig</button>
+    </div>
+  </div>
+</dialog>
+
 <div class="toast" id="toast" role="status"></div>
 <script src="vendor/barcode-detector-3.2.6.js"></script>
 <script src="crypto.js"></script>
 <script src="off.js"></script>
+<script src="sync.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -93,7 +93,7 @@ button { font: inherit; color: var(--text); border: 0; cursor: pointer; backgrou
 
 /* Tabbar */
 .tabbar { position: fixed; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 10px); max-width: 600px; margin: 0 auto;
-  display: grid; grid-template-columns: repeat(3, 1fr); background: rgba(40,40,44,.92); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  display: grid; grid-template-columns: repeat(4, 1fr); background: rgba(40,40,44,.92); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
   border-radius: 30px; padding: 6px; z-index: 20; }
 .tabbar button { display: flex; flex-direction: column; align-items: center; padding: 7px 0; border-radius: 24px; font-size: 13px; color: var(--text); }
 .tabbar .ti { font-size: 22px; line-height: 1.2; }
@@ -154,3 +154,7 @@ input[type=range] { padding: 0; background: none; border: 0; accent-color: var(-
 .video-wrap video { width: 100%; height: 100%; object-fit: cover; display: block; }
 .scan-line { position: absolute; left: 10%; right: 10%; top: 50%; height: 2px; background: var(--red); box-shadow: 0 0 8px var(--red); }
 .pick .src { color: var(--green); font-size: 11px; }
+
+.pick.static { cursor: default; }
+.pre { white-space: pre-line; }
+#tokenOut { font-family: ui-monospace, monospace; font-size: 13px; }

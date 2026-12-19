@@ -9,11 +9,13 @@ Private Web App (PWA) fürs iPhone: Kalorien- und Makro-Tracker plus Gewicht/BMI
 
 ## Sicherheit
 
-- Keine Server, keine Konten, keine Passwörter oder Schlüssel im Code. Daten verlassen das Gerät nie.
+- Keine Passwörter oder Schlüssel im Code. Ernährungs- und Gewichtsdaten verlassen das Gerät nie.
+- Sport (Garmin, Footbar) läuft über den eigenen Server-Teil im privaten Repo `gesundheit-worker` (Cloudflare Worker). Garmin- und Footbar-Schlüssel liegen nur dort als Cloudflare-Secrets. Die App schickt nur einen zufälligen Zugangscode (256 Bit), der verschlüsselt im Tresor liegt und in Cloudflare als Secret `APP_TOKEN` hinterlegt ist. Der Worker nimmt nur Anfragen von der GitHub-Pages-Adresse der App an und speichert keine Gesundheitsdaten.
+- Antworten des Workers werden wie fremde Daten behandelt (nur erwartete Felder, Zahlen geprüft, Texte escaped). Die Footbar-Anmeldung wird nur geöffnet, wenn die Adresse mit `https://api.footbar.com/oauth/authorize/` beginnt.
 - Alle Daten liegen nur lokal und sind verschlüsselt: AES-256-GCM, Schlüssel per PBKDF2-HMAC-SHA256 mit 600.000 Durchläufen aus dem Passwort des Nutzers. Das Passwort wird nicht gespeichert.
 - Automatische Sperre nach 5 Minuten im Hintergrund; Wartezeit nach wiederholten Fehlversuchen.
 - Backups sind ebenfalls verschlüsselt. Ohne Passwort sind Daten und Backups nicht wiederherstellbar.
-- Content Security Policy: nur eigene Dateien, kein Inline-Script. Einzige erlaubte fremde Verbindung: `https://world.openfoodfacts.org` (nur lesen; gesendet werden nur Barcode oder Suchbegriff, ohne Cookies und Referrer). `wasm-unsafe-eval` ist nötig für die lokale Barcode-Erkennung.
+- Content Security Policy: nur eigene Dateien, kein Inline-Script. Erlaubte fremde Verbindungen: `https://world.openfoodfacts.org` und der eigene Worker `https://gesundheit-worker.marvin-haensli.workers.dev` (nur lesen; gesendet werden nur Barcode oder Suchbegriff, ohne Cookies und Referrer). `wasm-unsafe-eval` ist nötig für die lokale Barcode-Erkennung.
 - Antworten von Open Food Facts werden als nicht vertrauenswürdig behandelt (nur erwartete Felder, Zahlen geprüft, Texte escaped).
 - Alle geladenen und importierten Daten werden geprüft und typisiert; Texte werden vor der Anzeige escaped.
 

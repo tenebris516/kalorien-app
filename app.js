@@ -59,7 +59,8 @@
   const inRange = (v, lo, hi) => typeof v === 'number' && isFinite(v) && v >= lo && v <= hi;
   function sanitize(d) {
     const out = { v: 1, days: {}, foods: [], goals: { kcal: null, p: null, f: null, c: null }, weights: {}, heightCm: null, goalKg: null,
-      profile: { sex: null, birth: null, activity: 1.2, deficit: 500, mode: 'manual' } };
+      profile: { sex: null, birth: null, activity: 1.2, deficit: 500, mode: 'manual' },
+    conn: { token: null, garminWeight: true }, sport: { acts: [], daily: {}, sleep: {}, lastSync: null } };
     if (!d || typeof d !== 'object') return out;
     if (d.days && typeof d.days === 'object') {
       for (const [day, list] of Object.entries(d.days)) {
@@ -82,6 +83,14 @@
       activity: oneOf(Number(pr.activity), ACTIVITY, 1.2), deficit: oneOf(Number(pr.deficit), DEFICITS, 500), mode: oneOf(pr.mode, ['auto', 'manual'], 'manual') };
     const h = Number(d.heightCm); if (d.heightCm != null && inRange(h, 100, 250)) out.heightCm = r1(h);
     const g = Number(d.goalKg); if (d.goalKg != null && inRange(g, 20, 400)) out.goalKg = r1(g);
+    // Verbindungen (Zugangscode zum eigenen Server-Teil) und synchronisierte Sportdaten
+    const cn = d.conn && typeof d.conn === 'object' ? d.conn : {};
+    out.conn = { token: typeof cn.token === 'string' && Sync.TOKEN_RE.test(cn.token) ? cn.token : null, garminWeight: cn.garminWeight !== false };
+    const sp = d.sport && typeof d.sport === 'object' ? d.sport : {};
+    const acts = Array.isArray(sp.acts) ? sp.acts.slice(0, 3000).map(Sync.cleanStored).filter(Boolean) : [];
+    const byDate = (obj, fn) => { const o = {}; if (obj && typeof obj === 'object') for (const v of Object.values(obj).slice(0, 2000)) { const c = fn(v); if (c) o[c.date] = c; } return o; };
+    out.sport = { acts, daily: byDate(sp.daily, Sync.cleanDay), sleep: byDate(sp.sleep, Sync.cleanNight),
+      lastSync: typeof sp.lastSync === 'string' && !isNaN(Date.parse(sp.lastSync)) ? sp.lastSync.slice(0, 30) : null };
     return out;
   }
   // Übernahme der unverschlüsselten Daten der früheren Versionen (falls auf diesem Gerät vorhanden)
@@ -173,6 +182,7 @@
     document.querySelectorAll('.tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.page === id));
     if (id === 'pageStats') renderStats();
     if (id === 'pageSettings') fillSettings();
+    if (id === 'pageSport') renderSport();
     window.scrollTo(0, 0);
   }
   document.querySelector('.tabbar').addEventListener('click', (e) => { const b = e.target.closest('button[data-page]'); if (b) showPage(b.dataset.page); });
@@ -723,6 +733,7 @@
     $('pAct').value = String(p.activity); $('pDef').value = String(p.deficit);
     $('gKcal').value = s(db.goals.kcal); $('gHeight').value = s(db.heightCm); $('gWeight').value = s(db.goalKg);
     setKcalMode(p.mode);
+    fillConn();
     $('storageInfo').textContent = '';
     if (navigator.storage && navigator.storage.persisted) navigator.storage.persisted().then((x) => { $('storageInfo').textContent = x ? 'Der Browser hat den Speicher als dauerhaft markiert.' : 'Der Browser hat den Speicher nicht als dauerhaft markiert. Bitte regelmäßig ein Backup exportieren.'; }).catch(() => {});
   }
@@ -795,6 +806,174 @@
     let parsed; try { parsed = JSON.parse(await f.text()); } catch (err) { toast('Keine gültige Backup-Datei'); return; }
     if (!Vault.isVault(parsed)) { toast('Keine verschlüsselte Backup-Datei dieser App'); return; }
     openPw('import', parsed);
+  });
+
+  // ================= Sport & Verbindungen (Garmin, Footbar über eigenen Server-Teil) =================
+  const FB_DETAIL_PER_SYNC = 8; // Footbar-Gratistarif: 100 Anfragen pro Woche
+  const ERR_TEXT = {
+    no_token: 'Noch kein Zugangscode eingerichtet (Einstellungen → Verbindungen).',
+    unauthorized: 'Zugangscode wird abgelehnt. Ist er in Cloudflare als Secret APP_TOKEN hinterlegt?',
+    forbidden: 'Server lehnt die Adresse der App ab.',
+    network: 'Server nicht erreichbar (offline?).', timeout: 'Server antwortet nicht.',
+    garmin_key_missing: 'Garmin-Key fehlt in Cloudflare.', garmin_token_failed: 'Garmin lehnt den Key ab (abgelaufen oder gelöscht?).',
+    garmin_token_format_unknown: 'Garmin-Antwort hat ein unerwartetes Format.', garmin_rate_limited: 'Garmin: zu viele Anfragen, später erneut versuchen.',
+    footbar_not_configured: 'Footbar-Zugang fehlt in Cloudflare.', footbar_not_connected: 'Footbar ist noch nicht verbunden.',
+    footbar_rate_limited: 'Footbar-Limit erreicht (Gratistarif: 100 Anfragen pro Woche).',
+  };
+  const errText = (r) => ERR_TEXT[r.error] || `Fehler (${r.error || r.status || 'unbekannt'})`;
+  const hasToken = () => !!(db && db.conn.token);
+  const ACT_NAMES = { running: 'Laufen', cycling: 'Radfahren', walking: 'Gehen', hiking: 'Wandern', strength_training: 'Krafttraining',
+    swimming: 'Schwimmen', lap_swimming: 'Schwimmen', soccer: 'Fußball', football: 'Fußball', indoor_cardio: 'Cardio', training: 'Training', match: 'Spiel' };
+  const actIcon = (a) => (a.src === 'footbar' || /soccer|football/.test(a.type) ? '⚽' : /cycl/.test(a.type) ? '🚴' : /swim/.test(a.type) ? '🏊' : /strength/.test(a.type) ? '🏋️' : /walk|hik/.test(a.type) ? '🚶' : '🏃');
+  const fmtDur = (s) => { if (s == null) return ''; const m = Math.round(s / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
+  const fmtKm = (m) => (m == null ? '' : `${(m / 1000).toLocaleString('de-CH', { maximumFractionDigits: 2 })} km`);
+
+  function renderSport() {
+    if (!db) return;
+    const sp = db.sport, t = today(), mon = mondayOf(t);
+    $('syncInfo').textContent = !hasToken() ? 'Zuerst unter Einstellungen → Verbindungen einen Zugangscode einrichten.'
+      : sp.lastSync ? `Zuletzt synchronisiert: ${new Date(sp.lastSync).toLocaleString('de-CH', { dateStyle: 'short', timeStyle: 'short' })}` : 'Noch nicht synchronisiert.';
+    const week = sp.acts.filter((a) => a.date >= mon && a.date <= t);
+    $('spCount').textContent = String(week.length);
+    $('spTime').textContent = week.length ? fmtDur(week.reduce((x, a) => x + (a.dur || 0), 0)) : '–';
+    const dist = week.reduce((x, a) => x + (a.dist || 0), 0);
+    $('spDist').textContent = dist ? fmtKm(dist) : '–';
+    const act = Object.values(sp.daily).filter((d) => d.date >= mon && d.date <= t && d.kcalActive != null);
+    $('spKcal').textContent = act.length ? fmt0(act.reduce((x, d) => x + d.kcalActive, 0)) : '–';
+    const acts = sp.acts.slice().sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time)).slice(0, 40);
+    $('actList').innerHTML = acts.length ? acts.map((a) => {
+      const title = a.src === 'footbar' ? `Footbar: ${ACT_NAMES[a.type] || 'Fußball'}` : (a.name || ACT_NAMES[a.type] || 'Aktivität');
+      const meta = [toD(a.date).toLocaleDateString('de-CH', { weekday: 'short', day: '2-digit', month: '2-digit' }) + (a.time ? ' ' + a.time : ''),
+        fmtDur(a.dur), a.dist ? fmtKm(a.dist) : '', a.kcal ? `${fmt0(a.kcal)} kcal` : '', a.hr ? `Ø ${fmt0(a.hr)} bpm` : '',
+        a.sprints != null ? `${fmt0(a.sprints)} Sprints` : '', a.sprintSpeed ? `max ${fmt(a.sprintSpeed * 3.6)} km/h` : '',
+        a.balls != null ? `${fmt0(a.balls)} Ballkontakte` : '', a.load != null ? `Load ${fmt0(a.load)}` : ''].filter(Boolean).join(' · ');
+      return `<div class="pick static"><div><div>${actIcon(a)} ${esc(title)}</div><div class="meta">${esc(meta)}</div></div></div>`;
+    }).join('') : '<p class="muted small">Noch keine Aktivitäten.</p>';
+    const days = []; for (let i = 0; i < 7; i++) days.push(addDays(t, -i));
+    const rows = days.map((d) => ({ d, s: sp.sleep[d], g: sp.daily[d] })).filter((x) => x.s || x.g);
+    $('dayList').innerHTML = rows.length ? rows.map(({ d, s, g }) => {
+      const meta = [s && s.sleep != null ? `Schlaf ${fmtDur(s.sleep)}` : '', s && s.deep != null ? `Tief ${fmtDur(s.deep)}` : '',
+        g && g.steps != null ? `${fmt0(g.steps)} Schritte` : '', g && g.restHr != null ? `Ruhepuls ${fmt0(g.restHr)}` : '',
+        g && g.stress != null ? `Stress ${fmt0(g.stress)}` : '', g && g.bbMax != null ? `Body Battery max ${fmt0(g.bbMax)}` : ''].filter(Boolean).join(' · ');
+      return `<div class="pick static"><div><div>${esc(toD(d).toLocaleDateString('de-CH', { weekday: 'long', day: '2-digit', month: '2-digit' }))}</div><div class="meta">${esc(meta)}</div></div></div>`;
+    }).join('') : '<p class="muted small">Noch keine Tageswerte.</p>';
+  }
+
+  function mergeActs(list) {
+    const map = new Map(db.sport.acts.map((a) => [a.id, a]));
+    for (const a of list) if (a) map.set(a.id, a);
+    db.sport.acts = [...map.values()].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3000);
+  }
+
+  let syncing = false;
+  async function runSync() {
+    if (syncing || !db) return;
+    if (!hasToken()) { toast(ERR_TEXT.no_token); return; }
+    syncing = true; $('syncBtn').disabled = true;
+    const token = db.conn.token, t = today(), msgs = [];
+    const status = (m) => { $('syncStatus').textContent = m; };
+    try {
+      const first = !db.sport.lastSync;
+      const from = (days) => addDays(t, -(days - 1));
+      // Garmin
+      status('Garmin: Aktivitäten …');
+      let r = await Sync.call(`/garmin/activities?start=${from(first ? 90 : 30)}&end=${t}`, token);
+      if (r.ok && Array.isArray(r.data)) {
+        mergeActs(r.data.slice(0, 200).map(Sync.garminActivity));
+        status('Garmin: Tageswerte …');
+        const d = await Sync.call(`/garmin/daily?start=${from(30)}&end=${t}`, token);
+        if (d.ok && d.data && Array.isArray(d.data.data)) for (const x of d.data.data.slice(0, 400)) { const c = Sync.garminDaily(x); if (c) db.sport.daily[c.date] = c; }
+        status('Garmin: Schlaf …');
+        const s = await Sync.call(`/garmin/sleep?start=${from(30)}&end=${t}`, token);
+        if (s.ok && Array.isArray(s.data)) for (const x of s.data.slice(0, 40)) { const c = Sync.garminSleep(x); if (c) db.sport.sleep[c.date] = c; }
+        if (db.conn.garminWeight) {
+          status('Garmin: Gewicht …');
+          const w = await Sync.call(`/garmin/weight?start=${from(90)}&end=${t}`, token);
+          let added = 0;
+          if (w.ok) for (const x of Sync.garminWeights(w.data)) if (db.weights[x.date] == null && x.kg >= 20 && x.kg <= 400) { db.weights[x.date] = x.kg; added++; }
+          if (added) msgs.push(added === 1 ? '1 Gewichtswert übernommen' : `${added} Gewichtswerte übernommen`);
+        }
+        msgs.push('Garmin ok');
+      } else msgs.push('Garmin: ' + errText(r));
+      // Footbar
+      status('Footbar: Sessions …');
+      const since = first ? from(90) : from(14);
+      r = await Sync.call(`/footbar/sessions?since=${since}`, token);
+      if (r.ok && r.data && Array.isArray(r.data.sessions)) {
+        const known = new Map(db.sport.acts.filter((a) => a.src === 'footbar').map((a) => [a.fid, a]));
+        const list = r.data.sessions.slice(0, 60);
+        let details = 0;
+        const out = [];
+        for (const s of list) {
+          const base = Sync.footbarSession(s, null); if (!base) continue;
+          const old = known.get(base.fid);
+          if (old && old.detail) { // Details schon vorhanden: nur Zusammenfassung aktualisieren, keine Anfrage verbrauchen
+            out.push({ ...old, date: base.date, time: base.time, type: base.type, dur: base.dur ?? old.dur, load: base.load ?? old.load, rpe: base.rpe ?? old.rpe });
+            continue;
+          }
+          if (details < FB_DETAIL_PER_SYNC) {
+            status(`Footbar: Details ${details + 1} …`);
+            const dr = await Sync.call(`/footbar/session?id=${encodeURIComponent(base.fid)}`, token);
+            details++;
+            const det = dr.ok && dr.data ? (Array.isArray(dr.data.results) ? dr.data.results[0] : dr.data) : null;
+            out.push(Sync.footbarSession(s, det) || base);
+            if (dr.status === 429) break;
+          } else out.push(base);
+        }
+        mergeActs(out);
+        msgs.push('Footbar ok');
+      } else msgs.push('Footbar: ' + errText(r));
+      db.sport.lastSync = new Date().toISOString();
+      await save();
+      status(msgs.join(' · '));
+    } finally {
+      syncing = false; $('syncBtn').disabled = false;
+      if (!$('pageSport').classList.contains('hidden')) renderSport();
+    }
+  }
+  $('syncBtn').addEventListener('click', runSync);
+
+  // ----- Einstellungen: Verbindungen -----
+  function fillConn() {
+    $('connToken').textContent = hasToken() ? 'Zugangscode: eingerichtet' : 'Zugangscode: noch nicht eingerichtet';
+    $('connTokenBtn').textContent = hasToken() ? 'Neuen Zugangscode erzeugen' : 'Zugangscode erzeugen';
+    $('connGarminWeight').checked = db.conn.garminWeight;
+    $('connResult').textContent = '';
+  }
+  $('connTokenBtn').addEventListener('click', () => {
+    if (hasToken() && !confirm('Neuen Zugangscode erzeugen? Danach muss er in Cloudflare ebenfalls ersetzt werden, sonst klappt die Verbindung nicht mehr.')) return;
+    db.conn.token = Sync.newToken(); save(); fillConn();
+    $('tokenOut').value = db.conn.token; $('tokenDlg').showModal();
+  });
+  $('tokenCopy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('tokenOut').value); toast('Kopiert'); } catch (e) { $('tokenOut').select(); toast('Bitte markieren und kopieren'); }
+  });
+  $('tokenDlg').addEventListener('close', () => { $('tokenOut').value = ''; });
+  $('tokenDone').addEventListener('click', () => $('tokenDlg').close());
+  $('connGarminWeight').addEventListener('change', () => { db.conn.garminWeight = $('connGarminWeight').checked; save(); });
+  $('connTestBtn').addEventListener('click', async () => {
+    if (!hasToken()) { $('connResult').textContent = ERR_TEXT.no_token; return; }
+    $('connTestBtn').disabled = true; $('connResult').textContent = 'Teste …';
+    try {
+      const g = await Sync.call('/garmin/status', db.conn.token);
+      const f = await Sync.call('/footbar/status', db.conn.token);
+      const gt = g.ok && g.data ? (g.data.connected ? 'Garmin: verbunden ✓' : 'Garmin: ' + errText({ error: g.data.error })) : 'Garmin: ' + errText(g);
+      const ft = f.ok && f.data ? (f.data.connected ? 'Footbar: verbunden ✓' : f.data.configured ? 'Footbar: bereit, bitte „Mit Footbar verbinden“' : 'Footbar: ' + ERR_TEXT.footbar_not_configured) : 'Footbar: ' + errText(f);
+      $('connResult').textContent = `${gt}\n${ft}`;
+    } finally { $('connTestBtn').disabled = false; }
+  });
+  $('connFootbarBtn').addEventListener('click', async () => {
+    if (!hasToken()) { $('connResult').textContent = ERR_TEXT.no_token; return; }
+    const r = await Sync.call('/footbar/connect', db.conn.token, 'POST');
+    const url = r.ok && r.data && typeof r.data.authorizeUrl === 'string' ? r.data.authorizeUrl : '';
+    if (!url.startsWith(Sync.FOOTBAR_AUTH_PREFIX)) { $('connResult').textContent = 'Footbar: ' + (r.ok ? 'Unerwartete Antwort vom Server, Anmeldung nicht geöffnet.' : errText(r)); return; }
+    $('connResult').textContent = 'Footbar-Anmeldung geöffnet. Danach hierher zurückkehren und „Verbindung testen“ tippen.';
+    window.open(url, '_blank', 'noopener,noreferrer');
+  });
+  $('connFootbarOff').addEventListener('click', async () => {
+    if (!hasToken() || !confirm('Footbar-Verbindung trennen? Die gespeicherten Sessions in der App bleiben erhalten.')) return;
+    const r = await Sync.call('/footbar/disconnect', db.conn.token, 'POST');
+    $('connResult').textContent = r.ok ? 'Footbar getrennt.' : 'Footbar: ' + errText(r);
   });
 
   // ================= Start =================
