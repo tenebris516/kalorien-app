@@ -430,9 +430,24 @@
     $('eUnit').value = entry ? entry.unit : 'g'; $('eKcal').value = entry ? entry.kcal : '';
     $('eP').value = entry && entry.p != null ? entry.p : ''; $('eF').value = entry && entry.f != null ? entry.f : ''; $('eC').value = entry && entry.c != null ? entry.c : '';
     $('eSaveFood').checked = false; $('pickSearch').value = '';
+    // Grundlage, um Nährwerte bei geänderter Menge automatisch neu zu berechnen
+    const food = entry && entry.foodId ? db.foods.find((f) => f.id === entry.foodId) : null;
+    scaleBase = entry && (food || (entry.amount > 0)) ? { food, amount: entry.amount, kcal: entry.kcal, p: entry.p, f: entry.f, c: entry.c } : null;
+    $('eScaleHint').textContent = scaleBase ? (food ? `Ändere die Menge, die Nährwerte werden aus „${food.name}“ neu berechnet.` : 'Ändere die Menge, die Nährwerte werden anteilig neu berechnet.') : '';
+    $('eScaleHint').classList.toggle('hidden', !scaleBase);
     setMode(entry ? 'manual' : (pickItems('').length ? 'pick' : 'manual'));
     renderPick(); $('entryDlg').showModal();
   }
+  let scaleBase = null;
+  $('eAmount').addEventListener('input', () => {
+    if (!scaleBase) return;
+    const q = numOrNull($('eAmount').value); if (!q || Number.isNaN(q)) return;
+    let k, src = scaleBase;
+    if (scaleBase.food) { k = qtyFactor(scaleBase.food, q); src = scaleBase.food; }
+    else k = q / scaleBase.amount;
+    const n = (v) => (v == null ? '' : String(r1(num(v) * k)));
+    $('eKcal').value = String(Math.round(num(src.kcal) * k)); $('eP').value = n(src.p); $('eF').value = n(src.f); $('eC').value = n(src.c);
+  });
   function addEntry(e) { const ce = cleanEntry({ ...e, id: uid() }); if (!ce) return; setDayEntries(current, [...dayEntries(current), ce]); renderDiary(); toast('Hinzugefügt'); }
   $('pickList').addEventListener('click', (ev) => {
     const row = ev.target.closest('.pick'); if (!row) return;
