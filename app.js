@@ -1026,8 +1026,11 @@
     try {
       const g = await Sync.call('/garmin/status', db.conn.token);
       const f = await Sync.call('/footbar/status', db.conn.token);
-      const gt = g.ok && g.data ? (g.data.connected ? 'Garmin: verbunden ✓' : 'Garmin: ' + errText({ error: g.data.error })) : 'Garmin: ' + errText(g);
-      const ft = f.ok && f.data ? (f.data.connected ? 'Footbar: verbunden ✓' : f.data.configured ? 'Footbar: bereit, bitte „Mit Footbar verbinden“' : 'Footbar: ' + ERR_TEXT.footbar_not_configured) : 'Footbar: ' + errText(f);
+      const gd = g.data || {};
+      const gt = g.ok && g.data ? (gd.connected ? 'Garmin: verbunden ✓' : 'Garmin: ' + errText({ error: gd.error }) +
+        (Number.isInteger(gd.status) ? ` (HTTP ${gd.status}${typeof gd.detail === 'string' && gd.detail ? ': ' + gd.detail.slice(0, 160) : ''})` : '')) : 'Garmin: ' + errText(g);
+      const fl = f.data && Number.isInteger(f.data.clientIdLength) ? ` (Client-ID: ${f.data.clientIdLength} Zeichen)` : '';
+      const ft = f.ok && f.data ? (f.data.connected ? 'Footbar: verbunden ✓' : f.data.configured ? 'Footbar: bereit, bitte „Mit Footbar verbinden“' + fl : 'Footbar: ' + ERR_TEXT.footbar_not_configured) : 'Footbar: ' + errText(f);
       $('connResult').textContent = `${gt}\n${ft}`;
     } finally { $('connTestBtn').disabled = false; }
   });
