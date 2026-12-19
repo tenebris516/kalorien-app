@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://world.openfoodfacts.org; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -204,7 +204,11 @@
       <button type="button" data-mode="manual">Manuell</button>
     </div>
     <div id="pickPane">
-      <input type="search" id="pickSearch" placeholder="Suchen in Lebensmitteln und Verlauf" autocomplete="off">
+      <div class="grid2 tools">
+        <button type="button" class="btn" id="scanBtn">📷 Barcode scannen</button>
+        <button type="button" class="btn" id="offBtn">🔎 Online suchen</button>
+      </div>
+      <input type="search" id="pickSearch" placeholder="Suchen in meinen Lebensmitteln und Verlauf" autocomplete="off">
       <div class="list" id="pickList"></div>
     </div>
     <div id="manualPane" class="hidden">
@@ -259,6 +263,58 @@
   </form>
 </dialog>
 
+<!-- Scanner -->
+<dialog id="scanDlg">
+  <form class="dlg" id="scanForm">
+    <h3>Barcode scannen</h3>
+    <div class="video-wrap"><video id="scanVideo" playsinline muted></video><div class="scan-line"></div></div>
+    <p class="muted small" id="scanStatus">Kamera wird gestartet …</p>
+    <label>Oder Barcode eintippen<input id="scanManual" inputmode="numeric" maxlength="14" autocomplete="off" placeholder="z. B. 7612100035719"></label>
+    <div class="actions">
+      <button type="button" class="btn" id="scanCancel">Abbrechen</button>
+      <button type="submit" class="btn primary">Suchen</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Online-Suche Open Food Facts -->
+<dialog id="offDlg">
+  <form class="dlg" id="offForm">
+    <h3>Open Food Facts durchsuchen</h3>
+    <p class="muted small" id="offHint"></p>
+    <input type="search" id="offQuery" placeholder="z. B. Migros Proteinmilch" autocomplete="off" maxlength="100">
+    <button type="submit" class="btn primary wide">Suchen</button>
+    <p class="muted small" id="offStatus"></p>
+    <div class="list" id="offList"></div>
+    <div class="actions"><button type="button" class="btn" id="offClose">Schließen</button></div>
+  </form>
+</dialog>
+
+<!-- Produkt übernehmen / anlegen -->
+<dialog id="prodDlg">
+  <form class="dlg" id="prodForm">
+    <h3 id="prodTitle">Produkt</h3>
+    <p class="muted small" id="prodInfo"></p>
+    <label>Name<input id="pName" autocomplete="off" maxlength="200"></label>
+    <div class="grid2">
+      <label>Werte pro<select id="pBase"><option value="100g">100 g</option><option value="100ml">100 ml</option><option value="Stk">1 Stück</option><option value="Portion">1 Portion</option></select></label>
+      <label>Barcode<input id="pCode" inputmode="numeric" maxlength="14" autocomplete="off"></label>
+    </div>
+    <div class="grid4">
+      <label>kcal<input id="pKcal" inputmode="decimal"></label>
+      <label>Protein g<input id="pP" inputmode="decimal"></label>
+      <label>Fett g<input id="pF" inputmode="decimal"></label>
+      <label>KH g<input id="pC" inputmode="decimal"></label>
+    </div>
+    <p class="muted small">Bitte mit der Packung vergleichen. Daten von Open Food Facts stammen von Freiwilligen und sind ohne Gewähr.</p>
+    <div class="actions">
+      <button type="button" class="btn" id="prodSearch">Ähnliches suchen</button>
+      <button type="button" class="btn" id="prodCancel">Abbrechen</button>
+    </div>
+    <button type="submit" class="btn primary wide">In meine Lebensmittel speichern</button>
+  </form>
+</dialog>
+
 <!-- Lebensmittel -->
 <dialog id="foodsDlg">
   <div class="dlg">
@@ -266,6 +322,7 @@
     <form id="foodForm">
       <input type="hidden" id="fId">
       <label>Name<input id="fName" autocomplete="off" maxlength="200"></label>
+      <label>Barcode (optional)<input id="fCode" inputmode="numeric" maxlength="14" autocomplete="off"></label>
       <label>Werte beziehen sich auf<select id="fBase"><option value="100g">100 g</option><option value="100ml">100 ml</option><option value="Stk">1 Stück</option><option value="Portion">1 Portion</option></select></label>
       <div class="grid4">
         <label>kcal<input id="fKcal" inputmode="decimal"></label>
@@ -311,7 +368,9 @@
 </dialog>
 
 <div class="toast" id="toast" role="status"></div>
+<script src="vendor/barcode-detector-3.2.6.js"></script>
 <script src="crypto.js"></script>
+<script src="off.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

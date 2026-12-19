@@ -51,6 +51,8 @@
     const name = cleanStr(f.name, 200).trim(); if (!name) return null;
     const out = { id: cleanId(f.id), name, base: oneOf(f.base, BASES, '100g'), kcal: cleanNum(f.kcal, 20000) ?? 0, p: cleanNum(f.p, 5000), f: cleanNum(f.f, 5000), c: cleanNum(f.c, 5000) };
     const lq = cleanNum(f.lastQty, 100000); if (lq) out.lastQty = lq;
+    if (typeof f.barcode === 'string' && /^\d{8,14}$/.test(f.barcode)) out.barcode = f.barcode;
+    if (f.src === 'off') out.src = 'off';
     return out;
   }
   const ACTIVITY = [1.2, 1.375, 1.55, 1.725, 1.9], DEFICITS = [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000];
@@ -359,7 +361,7 @@
     $('pickList').innerHTML = items.length ? items.map((x, i) => {
       const it = x.item;
       const meta = x.type === 'food'
-        ? `Mein Lebensmittel · pro ${esc(baseLabel(it.base))}: ${fmt0(it.kcal)} kcal · P ${fmt(num(it.p))} · F ${fmt(num(it.f))} · KH ${fmt(num(it.c))}`
+        ? `${it.barcode ? '▮▯ ' : ''}Mein Lebensmittel · pro ${esc(baseLabel(it.base))}: ${fmt0(it.kcal)} kcal · P ${fmt(num(it.p))} · F ${fmt(num(it.f))} · KH ${fmt(num(it.c))}`
         : `Verlauf · ${it.amount ? esc(fmt(it.amount) + ' ' + it.unit) + ' · ' : ''}P ${fmt(num(it.p))} · F ${fmt(num(it.f))} · KH ${fmt(num(it.c))}`;
       return `<div class="pick" data-idx="${i}"><div><div>${esc(it.name)}</div><div class="meta">${meta}</div></div><div>${x.type === 'hist' ? fmt0(num(it.kcal)) + ' kcal' : '›'}</div></div>`;
     }).join('') : '<p class="muted small">Noch nichts gespeichert. Wechsle zu „Manuell“.</p>';
@@ -431,14 +433,87 @@
     $('qtyDlg').close();
   });
 
+  // ----- Barcode / Open Food Facts -----
+  const offErr = (e) => ({ offline: 'Keine Internetverbindung.', timeout: 'Open Food Facts antwortet nicht. Bitte später erneut versuchen.', busy: 'Open Food Facts ist gerade ausgelastet. Bitte kurz warten.', wait: `Bitte noch ${Math.ceil(Off.searchWait() / 1000)} s warten (max. 10 Suchen pro Minute).`, short: 'Bitte mindestens 2 Zeichen eingeben.' }[e.message] || 'Abfrage fehlgeschlagen.');
+  let pendingCode = null;
+  $('scanBtn').addEventListener('click', async () => {
+    $('entryDlg').close(); $('scanManual').value = ''; $('scanStatus').textContent = 'Kamera wird gestartet …';
+    $('scanDlg').showModal();
+    try { await Scanner.start($('scanVideo'), (code) => { $('scanDlg').close(); handleCode(code); }, (m) => { $('scanStatus').textContent = m; }); }
+    catch (e) { $('scanStatus').textContent = e && e.name === 'NotAllowedError' ? 'Kein Kamerazugriff. Du kannst den Barcode unten eintippen oder den Zugriff in den iPhone-Einstellungen erlauben.' : 'Kamera nicht verfügbar. Du kannst den Barcode unten eintippen.'; }
+  });
+  $('scanDlg').addEventListener('close', () => Scanner.stop());
+  $('scanCancel').addEventListener('click', () => $('scanDlg').close());
+  $('scanForm').addEventListener('submit', (e) => {
+    e.preventDefault(); const code = $('scanManual').value.trim();
+    if (!Off.CODE_RE.test(code)) { $('scanStatus').textContent = 'Ein Barcode hat 8 bis 14 Ziffern.'; return; }
+    $('scanDlg').close(); handleCode(code);
+  });
+  async function handleCode(code) {
+    const own = db.foods.find((f) => f.barcode === code);
+    if (own) { openQty(own); return; }
+    toast('Suche bei Open Food Facts …');
+    let p = null;
+    try { p = await Off.byBarcode(code); } catch (e) { openProd({ barcode: code }, `${offErr(e)} Du kannst die Werte von der Packung eintragen und das Produkt mit diesem Barcode speichern.`); return; }
+    if (p && p.kcal != null) openProd({ ...p, barcode: code, src: 'off' }, 'Gefunden bei Open Food Facts. Werte prüfen, dann speichern.');
+    else if (p) openProd({ ...p, barcode: code, src: 'off' }, 'Bei Open Food Facts gefunden, aber ohne Kalorienangabe. Bitte Werte von der Packung ergänzen.');
+    else openProd({ barcode: code }, 'Nicht bei Open Food Facts gefunden. Suche ein ähnliches Produkt („Ähnliches suchen“) oder trage die Werte von der Packung ein. Es wird mit diesem Barcode in deinen Lebensmitteln gespeichert.');
+  }
+  function openProd(p, info) {
+    pendingCode = p.barcode || null;
+    $('prodTitle').textContent = p.name ? 'Produkt übernehmen' : 'Neues Produkt';
+    $('prodInfo').textContent = info || '';
+    $('pName').value = p.name || ''; $('pBase').value = p.base || '100g'; $('pCode').value = p.barcode || '';
+    $('pKcal').value = p.kcal ?? ''; $('pP').value = p.p ?? ''; $('pF').value = p.f ?? ''; $('pC').value = p.c ?? '';
+    $('prodForm').dataset.src = p.src || '';
+    $('prodDlg').showModal();
+  }
+  $('prodCancel').addEventListener('click', () => $('prodDlg').close());
+  $('prodSearch').addEventListener('click', () => { pendingCode = $('pCode').value.trim() || null; $('prodDlg').close(); openOff($('pName').value); });
+  $('prodForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const vals = ['pKcal', 'pP', 'pF', 'pC'].map((id) => numOrNull($(id).value));
+    if (vals.some((v) => Number.isNaN(v))) { toast('Bitte nur Zahlen eingeben'); return; }
+    const code = $('pCode').value.trim();
+    if (code && !Off.CODE_RE.test(code)) { toast('Barcode: 8 bis 14 Ziffern'); return; }
+    if (!$('pName').value.trim() || vals[0] == null) { toast('Bitte Name und kcal eingeben'); return; }
+    const existing = code ? db.foods.find((x) => x.barcode === code) : null;
+    const f = cleanFood({ id: existing ? existing.id : uid(), name: $('pName').value, base: $('pBase').value, kcal: vals[0], p: vals[1], f: vals[2], c: vals[3], barcode: code || undefined, src: $('prodForm').dataset.src });
+    if (!f) return;
+    if (existing) Object.assign(existing, f); else db.foods.push(f);
+    save(); $('prodDlg').close(); toast('In meinen Lebensmitteln gespeichert'); openQty(existing || f);
+  });
+  function openOff(q) {
+    $('entryDlg').close();
+    $('offQuery').value = q || ''; $('offList').replaceChildren(); $('offStatus').textContent = '';
+    $('offHint').textContent = pendingCode ? `Gefundenes Produkt wird mit deinem Barcode ${pendingCode} gespeichert.` : 'Treffer werden in „Meine Lebensmittel“ übernommen.';
+    $('offDlg').showModal();
+  }
+  $('offBtn').addEventListener('click', () => { pendingCode = null; openOff($('pickSearch').value); });
+  $('offClose').addEventListener('click', () => $('offDlg').close());
+  let offResults = [];
+  $('offForm').addEventListener('submit', async (e) => {
+    e.preventDefault(); $('offStatus').textContent = 'Suche …'; $('offList').replaceChildren();
+    try { offResults = await Off.search($('offQuery').value); }
+    catch (err) { $('offStatus').textContent = offErr(err); return; }
+    $('offStatus').textContent = offResults.length ? `${offResults.length} Treffer von Open Food Facts` : 'Keine Treffer. Versuche einen anderen Begriff.';
+    $('offList').innerHTML = offResults.map((p, i) => `<div class="pick" data-i="${i}"><div><div>${esc(p.name)}</div><div class="meta">pro ${esc(baseLabel(p.base))}: ${p.kcal == null ? '? ' : fmt0(p.kcal)} kcal · P ${p.p == null ? '?' : fmt(p.p)} · F ${p.f == null ? '?' : fmt(p.f)} · KH ${p.c == null ? '?' : fmt(p.c)}</div></div><div>›</div></div>`).join('');
+  });
+  $('offList').addEventListener('click', (e) => {
+    const r = e.target.closest('.pick[data-i]'); if (!r) return;
+    const p = offResults[Number(r.dataset.i)]; if (!p) return;
+    $('offDlg').close();
+    openProd({ ...p, barcode: pendingCode || p.code || '', src: 'off' }, pendingCode ? `Ähnliches Produkt übernommen. Es wird mit deinem Barcode ${pendingCode} gespeichert. Werte prüfen.` : 'Werte prüfen, dann speichern.');
+  });
+
   // ----- Lebensmittel -----
   function renderFoods() {
     const list = db.foods.slice().sort((a, b) => a.name.localeCompare(b.name, 'de'));
-    $('foodList').innerHTML = list.length ? list.map((f) => `<div class="pick" data-id="${esc(f.id)}"><div><div>${esc(f.name)}</div><div class="meta">pro ${esc(baseLabel(f.base))}: ${fmt0(f.kcal)} kcal · P ${fmt(num(f.p))} · F ${fmt(num(f.f))} · KH ${fmt(num(f.c))}</div></div><div>›</div></div>`).join('')
+    $('foodList').innerHTML = list.length ? list.map((f) => `<div class="pick" data-id="${esc(f.id)}"><div><div>${esc(f.name)}</div><div class="meta">pro ${esc(baseLabel(f.base))}: ${fmt0(f.kcal)} kcal · P ${fmt(num(f.p))} · F ${fmt(num(f.f))} · KH ${fmt(num(f.c))}${f.barcode ? ' · ▮▯ ' + esc(f.barcode) : ''}</div></div><div>›</div></div>`).join('')
       : '<p class="muted small">Noch keine Lebensmittel gespeichert.</p>';
   }
   function resetFoodForm(f) {
-    $('fId').value = f ? f.id : ''; $('fName').value = f ? f.name : ''; $('fBase').value = f ? f.base : '100g';
+    $('fId').value = f ? f.id : ''; $('fName').value = f ? f.name : ''; $('fCode').value = f && f.barcode ? f.barcode : ''; $('fBase').value = f ? f.base : '100g';
     $('fKcal').value = f ? f.kcal : ''; $('fP').value = f && f.p != null ? f.p : ''; $('fF').value = f && f.f != null ? f.f : ''; $('fC').value = f && f.c != null ? f.c : '';
     $('fDelete').classList.toggle('hidden', !f);
   }
@@ -451,8 +526,12 @@
     ev.preventDefault();
     const vals = ['fKcal', 'fP', 'fF', 'fC'].map((id) => numOrNull($(id).value));
     if (vals.some((v) => Number.isNaN(v))) { toast('Bitte nur Zahlen eingeben'); return; }
-    const f = cleanFood({ id: $('fId').value || uid(), name: $('fName').value, base: $('fBase').value, kcal: vals[0], p: vals[1], f: vals[2], c: vals[3] });
+    const code = $('fCode').value.trim();
+    if (code && !Off.CODE_RE.test(code)) { toast('Barcode: 8 bis 14 Ziffern'); return; }
+    if (code && db.foods.some((x) => x.barcode === code && x.id !== $('fId').value)) { toast('Dieser Barcode ist schon einem anderen Lebensmittel zugeordnet'); return; }
+    const f = cleanFood({ id: $('fId').value || uid(), name: $('fName').value, base: $('fBase').value, kcal: vals[0], p: vals[1], f: vals[2], c: vals[3], barcode: code || undefined });
     if (!f || vals[0] == null) { toast('Bitte Name und kcal eingeben'); return; }
+    if (!code) { const old = db.foods.find((x) => x.id === f.id); if (old) delete old.barcode; }
     const i = db.foods.findIndex((x) => x.id === f.id);
     if (i >= 0) db.foods[i] = { ...db.foods[i], ...f }; else db.foods.push(f);
     save(); resetFoodForm(); renderFoods(); toast('Lebensmittel gespeichert');

@@ -147,3 +147,10 @@ input[type=range] { padding: 0; background: none; border: 0; accent-color: var(-
 .calc .row { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; }
 .calc .row.total { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 8px; font-weight: 700; font-size: 16px; }
 .calc .note { color: var(--muted); font-size: 12px; margin-top: 8px; }
+
+/* Scanner */
+.tools { margin-bottom: 10px; } .tools .btn { font-size: 14px; }
+.video-wrap { position: relative; border-radius: 18px; overflow: hidden; background: #000; aspect-ratio: 4 / 3; }
+.video-wrap video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.scan-line { position: absolute; left: 10%; right: 10%; top: 50%; height: 2px; background: var(--red); box-shadow: 0 0 8px var(--red); }
+.pick .src { color: var(--green); font-size: 11px; }
