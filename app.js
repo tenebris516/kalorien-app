@@ -361,7 +361,7 @@
     $('pickList').innerHTML = items.length ? items.map((x, i) => {
       const it = x.item;
       const meta = x.type === 'food'
-        ? `${it.barcode ? '▮▯ ' : ''}Mein Lebensmittel · pro ${esc(baseLabel(it.base))}: ${fmt0(it.kcal)} kcal · P ${fmt(num(it.p))} · F ${fmt(num(it.f))} · KH ${fmt(num(it.c))}`
+        ? `${it.barcode ? '▮▯ ' : ''}${it.src === 'off' ? 'Aus Open Food Facts' : 'Mein Lebensmittel'} · pro ${esc(baseLabel(it.base))}: ${fmt0(it.kcal)} kcal · P ${fmt(num(it.p))} · F ${fmt(num(it.f))} · KH ${fmt(num(it.c))}`
         : `Verlauf · ${it.amount ? esc(fmt(it.amount) + ' ' + it.unit) + ' · ' : ''}P ${fmt(num(it.p))} · F ${fmt(num(it.f))} · KH ${fmt(num(it.c))}`;
       return `<div class="pick" data-idx="${i}"><div><div>${esc(it.name)}</div><div class="meta">${meta}</div></div><div>${x.type === 'hist' ? fmt0(num(it.kcal)) + ' kcal' : '›'}</div></div>`;
     }).join('') : '<p class="muted small">Noch nichts gespeichert. Wechsle zu „Manuell“.</p>';
@@ -455,9 +455,22 @@
     toast('Suche bei Open Food Facts …');
     let p = null;
     try { p = await Off.byBarcode(code); } catch (e) { openProd({ barcode: code }, `${offErr(e)} Du kannst die Werte von der Packung eintragen und das Produkt mit diesem Barcode speichern.`); return; }
-    if (p && p.kcal != null) openProd({ ...p, barcode: code, src: 'off' }, 'Gefunden bei Open Food Facts. Werte prüfen, dann speichern.');
-    else if (p) openProd({ ...p, barcode: code, src: 'off' }, 'Bei Open Food Facts gefunden, aber ohne Kalorienangabe. Bitte Werte von der Packung ergänzen.');
+    if (p) useOff(p, code);
     else openProd({ barcode: code }, 'Nicht bei Open Food Facts gefunden. Suche ein ähnliches Produkt („Ähnliches suchen“) oder trage die Werte von der Packung ein. Es wird mit diesem Barcode in deinen Lebensmitteln gespeichert.');
+  }
+  // Genutzte Open-Food-Facts-Produkte landen automatisch in der eigenen Datenbank
+  function saveOwn(p) {
+    const existing = p.barcode ? db.foods.find((x) => x.barcode === p.barcode) : null;
+    const f = cleanFood({ ...p, id: existing ? existing.id : uid(), barcode: p.barcode || undefined, lastQty: existing && existing.lastQty });
+    if (!f) return null;
+    if (existing) { Object.assign(existing, f); save(); return existing; }
+    db.foods.push(f); save(); return f;
+  }
+  function useOff(p, code) {
+    if (p.kcal == null) { openProd({ ...p, barcode: code, src: 'off' }, 'Bei Open Food Facts gefunden, aber ohne Kalorienangabe. Bitte Werte von der Packung ergänzen.'); return; }
+    const f = saveOwn({ ...p, barcode: code || undefined, src: 'off' });
+    if (!f) return;
+    toast('In meine Lebensmittel übernommen'); openQty(f);
   }
   function openProd(p, info) {
     pendingCode = p.barcode || null;
@@ -503,7 +516,9 @@
     const r = e.target.closest('.pick[data-i]'); if (!r) return;
     const p = offResults[Number(r.dataset.i)]; if (!p) return;
     $('offDlg').close();
-    openProd({ ...p, barcode: pendingCode || p.code || '', src: 'off' }, pendingCode ? `Ähnliches Produkt übernommen. Es wird mit deinem Barcode ${pendingCode} gespeichert. Werte prüfen.` : 'Werte prüfen, dann speichern.');
+    const code = pendingCode || p.code || '';
+    pendingCode = null;
+    useOff(p, code);
   });
 
   // ----- Lebensmittel -----
