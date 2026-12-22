@@ -394,7 +394,7 @@
   $('doneBtn').addEventListener('click', () => {
     if (!dayEntries(current).length || current > today()) return;
     if (db.done[current]) { delete db.done[current]; save(); renderDiary(); toast('Tag wieder offen'); return; }
-    db.done[current] = true; save(); renderDiary(); celebrateDay(current);
+    askDone(current);
   });
   // Tagesbilanz: zusätzlich = verfügbare − gegessene kcal (kann negativ sein), insgesamt = geplant + zusätzlich.
   // Nur bei berechnetem Ziel möglich, sonst ist der Verbrauch nicht bekannt.
@@ -408,23 +408,40 @@
     ok: ['🙂', 'Das Ergebnis ist ok', 'Es war etwas weniger Einsparung als geplant. Versuch, am nächsten Tag wieder etwas mehr einzusparen.'],
     low: ['😔', 'Heute hat es nicht geklappt', 'Kopf hoch, ein einzelner Tag entscheidet nichts. Morgen ist ein neuer Tag, und du machst positiv weiter.'],
   };
-  function celebrateDay(iso) {
-    const b = dayBalance(iso);
-    if (!b) { Celebrate.sound('ok'); toast('Tag abgeschlossen'); return; }
-    const [ico, title, text] = DAY_TEXT[b.level], past = iso < today();
-    $('dayIco').textContent = ico;
-    $('dayTitle').textContent = b.level === 'low' && past ? 'An diesem Tag hat es nicht geklappt' : title;
-    $('dayText').textContent = b.level === 'low' && past ? 'Kopf hoch, ein einzelner Tag entscheidet nichts. Jeder Tag ist ein neuer Anfang, und du machst positiv weiter.' : text;
+  // Zuerst Nachfrage mit Bilanz, erst nach „Ja“ wird abgeschlossen und das Ergebnis gefeiert (oder getröstet).
+  let dayPending = null;
+  function dayView(ico, title, text, asking) {
+    $('dayIco').textContent = ico; $('dayTitle').textContent = title; $('dayText').textContent = text;
+    $('dayAsk').classList.toggle('hidden', !asking); $('dayOk').classList.toggle('hidden', asking);
+  }
+  function renderDayRows(iso, b) {
     const row = (a, v, cls) => `<div class="${cls || ''}"><span>${a}</span><b class="${v < 0 ? 'neg' : 'pos'}">${signed(v)} kcal</b></div>`;
-    $('dayRows').innerHTML = row('Geplant gespart', b.planned) + row('Zusätzlich gespart', b.extra) + row('Insgesamt gespart', b.total, 'sum');
-    $('dayNote').textContent = burnBonus(iso).active == null ? 'Für diesen Tag fehlen noch Garmin-Daten. Die Bilanz kann sich noch ändern.'
-      : past ? '' : 'Garmin-Stand der letzten Synchronisation. Die Bilanz kann sich heute noch ändern.';
+    $('dayRows').innerHTML = b ? row('Geplant gespart', b.planned) + row('Zusätzlich gespart', b.extra) + row('Insgesamt gespart', b.total, 'sum') : '';
+    $('dayNote').textContent = !b ? '' : burnBonus(iso).active == null ? 'Für diesen Tag fehlen noch Garmin-Daten. Die Bilanz kann sich noch ändern.'
+      : iso < today() ? '' : 'Garmin-Stand der letzten Synchronisation. Die Bilanz kann sich heute noch ändern.';
+  }
+  function askDone(iso) {
+    dayPending = iso;
+    dayView('📝', 'Hast du alles eingetragen?', `${fmtDay(iso)}: ${fmt0(totals(dayEntries(iso)).kcal)} kcal gegessen.`, true);
+    renderDayRows(iso, dayBalance(iso));
     $('dayDlg').showModal();
+  }
+  $('dayYes').addEventListener('click', () => {
+    const iso = dayPending; if (!iso || !db) return;
+    dayPending = null;
+    const b = dayBalance(iso), past = iso < today();
+    db.done[iso] = true; save(); renderDiary();
+    if (!b) { $('dayDlg').close(); Celebrate.sound('ok'); toast('Tag abgeschlossen'); return; }
+    renderDayRows(iso, b); // eine Synchronisation kann die Werte inzwischen geändert haben
+    const [ico, title, text] = DAY_TEXT[b.level];
+    if (b.level === 'low' && past) dayView(ico, 'An diesem Tag hat es nicht geklappt', 'Kopf hoch, ein einzelner Tag entscheidet nichts. Jeder Tag ist ein neuer Anfang, und du machst positiv weiter.', false);
+    else dayView(ico, title, text, false);
     Celebrate.sound(b.level);
     if (b.level === 'great') Celebrate.confetti($('confetti'));
-  }
+  });
+  $('dayNo').addEventListener('click', () => $('dayDlg').close());
   $('dayOk').addEventListener('click', () => $('dayDlg').close());
-  $('dayDlg').addEventListener('close', () => Celebrate.stop($('confetti')));
+  $('dayDlg').addEventListener('close', () => { dayPending = null; Celebrate.stop($('confetti')); });
   $('openDays').addEventListener('click', (e) => { const b = e.target.closest('button[data-day]'); if (!b || !validDate(b.dataset.day)) return; current = b.dataset.day; renderDiary(); window.scrollTo(0, 0); });
 
   // ----- Persönliche Anpassung (Rechnung in calib.js) -----
