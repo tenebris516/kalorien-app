@@ -987,20 +987,16 @@
       return gs < fe && fs < ge;
     });
   }
-  // Anteil der Garmin-Aktivkalorien, der zum Ziel zählt (von Marvin gewählter Sicherheitsabschlag).
-  // Gilt nicht für Footbar, diese Schätzung ist schon vorsichtig gerechnet.
-  const GARMIN_FACTOR = 0.8;
   // Bonus = in Aktivität verbrannte kcal (Grundumsatz zählt nicht, der steckt schon im Ziel).
   function burnBonus(iso) {
     const g = db.sport.daily[iso];
-    const raw = g && g.kcalActive != null ? g.kcalActive : null;
-    const active = raw != null ? Math.round(raw * GARMIN_FACTOR) : null;
+    const active = g && g.kcalActive != null ? g.kcalActive : null;
     const fb = db.sport.acts.filter((a) => a.src === 'footbar' && a.date === iso).map((a) => {
       const est = footbarKcal(a);
       return { est, covered: est != null && !!g && coveredByGarmin(a) };
     });
     const total = (active || 0) + fb.reduce((x, f) => x + (f.est != null && !f.covered ? f.est : 0), 0);
-    return { has: !!g || fb.length > 0, raw, active, fb, total };
+    return { has: !!g || fb.length > 0, active, fb, total };
   }
   function renderBurn(iso) {
     const b = burnBonus(iso);
@@ -1009,8 +1005,7 @@
       return;
     }
     const rows = [];
-    if (b.active != null) rows.push(GARMIN_FACTOR === 1 ? ['Aktivität (Garmin)', fmt0(b.active)]
-      : [`Aktivität (Garmin ${fmt0(b.raw)} × ${String(GARMIN_FACTOR).replace('.', ',')})`, fmt0(b.active)]);
+    if (b.active != null) rows.push(['Aktivität (Garmin)', fmt0(b.active)]);
     for (const f of b.fb) {
       if (f.est == null) rows.push(['Fußball (Footbar)', 'kein Gewicht für Schätzung']);
       else if (f.covered) rows.push(['Fußball (Footbar)', `≈ ${fmt0(f.est)}, schon bei Garmin`]);
