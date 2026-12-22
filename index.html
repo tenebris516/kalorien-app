@@ -61,6 +61,8 @@
       <div><div class="ico gray">◎</div><b id="stGoal">–</b><span>Ziel</span></div>
     </div>
 
+    <div class="card hidden" id="calibAsk"></div>
+
     <div class="card">
       <div class="macros">
         <div><div class="mlbl">Kohlenhydrate</div><div class="track"><i class="c" id="dayBarC"></i></div><div class="mval" id="dayC">0 g</div></div>
@@ -78,6 +80,13 @@
 
     <button class="btn wide" id="copyDayBtn">Ganzen Vortag kopieren</button>
     <button class="btn wide" id="copyWeekBtn">Ganzen Tag wie letzte Woche kopieren</button>
+
+    <div class="card">
+      <h2>Tag abschliessen</h2>
+      <p class="muted small">Schliesse einen Tag ab, wenn alles eingetragen ist. Nur solche Tage zählen für die persönliche Anpassung.</p>
+      <button type="button" class="btn wide" id="doneBtn">Tag als vollständig abschliessen</button>
+      <div id="openDays"></div>
+    </div>
 
     <div class="card weight-card">
       <h2>Gewicht</h2>
@@ -106,6 +115,12 @@
         <div><b id="kcalGoalIncl">–</b><span>Tagesziel heute inkl. Verbrauch</span></div>
       </div>
       <p class="muted small">Weißer Strich = Tagesziel inkl. Verbrauch (Ziel + verbrannte Aktivitäts-kcal). Grün = darunter oder gleich, rot = darüber. Gestrichelt = Ziel ohne Verbrauch.</p>
+    </div>
+
+    <div class="card">
+      <h2>Persönliche Anpassung</h2>
+      <div id="calibBody"></div>
+      <p class="muted small">Vergleicht gegessene kcal mit deinem Gewichtstrend (7700 kcal pro kg, Faustregel). Ab 10 % Abweichung fragt die App, ob das Ziel neu berechnet werden soll.</p>
     </div>
 
     <div class="card">
@@ -201,6 +216,7 @@
       <div id="autoPane">
         <label>Kalorien pro Tag einsparen: <b id="defVal">500</b> kcal<input type="range" id="pDef" min="100" max="1000" step="100" value="500"></label>
         <div class="calc" id="calcBox"></div>
+        <button type="button" class="btn wide" id="calibReset">Auf Standard zurücksetzen</button>
       </div>
       <div id="manualKcalPane" class="hidden"><label>kcal pro Tag<input id="gKcal" inputmode="decimal"></label></div>
       <p class="muted small" id="proteinInfo"></p>
@@ -462,6 +478,7 @@
 <script src="passkey.js"></script>
 <script src="off.js"></script>
 <script src="sync.js"></script>
+<script src="calib.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
