@@ -147,7 +147,7 @@
   function lock(ev, autoFace) {
     if (key && key.raw) key.raw.fill(0); // Datenschlüssel im Speicher überschreiben
     key = null; db = null;
-    ['meals', 'calibAsk', 'openDays', 'calibBody'].forEach((id) => $(id).replaceChildren()); // keine Daten im sichtbaren DOM lassen
+    ['meals', 'calibAsk', 'openDays', 'calibBody', 'doneSum', 'dayRows'].forEach((id) => $(id).replaceChildren()); // keine Daten im sichtbaren DOM lassen
     showLock(autoFace);
   }
   function afterUnlock() {
@@ -386,14 +386,45 @@
     $('doneBtn').disabled = !has || future;
     $('doneBtn').classList.toggle('primary', has && !future && !done);
     $('doneBtn').textContent = done ? '✓ Tag vollständig (antippen zum Öffnen)' : has ? 'Tag als vollständig abschliessen' : 'Noch nichts eingetragen';
+    const bal = done ? dayBalance(current) : null;
+    $('doneSum').textContent = bal ? `Insgesamt gespart: ${signed(bal.total)} kcal (geplant ${fmt0(bal.planned)})` : '';
     const open = Object.keys(db.days).filter((d) => d < today() && d >= addDays(today(), -42) && !db.done[d] && d !== current).sort();
     $('openDays').innerHTML = open.length ? `<p class="muted small">Noch nicht abgeschlossen:</p><div class="chips">${open.map((d) => `<button type="button" class="btn" data-day="${esc(d)}">${esc(fmtDay(d))}</button>`).join('')}</div>` : '';
   }
   $('doneBtn').addEventListener('click', () => {
     if (!dayEntries(current).length || current > today()) return;
-    if (db.done[current]) delete db.done[current]; else db.done[current] = true;
-    save(); renderDiary(); toast(db.done[current] ? 'Tag abgeschlossen' : 'Tag wieder offen');
+    if (db.done[current]) { delete db.done[current]; save(); renderDiary(); toast('Tag wieder offen'); return; }
+    db.done[current] = true; save(); renderDiary(); celebrateDay(current);
   });
+  // Tagesbilanz: zusätzlich = verfügbare − gegessene kcal (kann negativ sein), insgesamt = geplant + zusätzlich.
+  // Nur bei berechnetem Ziel möglich, sonst ist der Verbrauch nicht bekannt.
+  function dayBalance(iso) {
+    const goal = db.profile.mode === 'auto' ? goalInclFor(iso) : null; if (!goal) return null;
+    const planned = db.profile.deficit, extra = Math.round(goal - totals(dayEntries(iso)).kcal), total = planned + extra;
+    return { planned, extra, total, level: total >= planned ? 'great' : total >= 0 ? 'ok' : 'low' };
+  }
+  const DAY_TEXT = {
+    great: ['🎉', 'Stark, Ziel erreicht!', 'Du hast mindestens so viel eingespart wie geplant. Weiter so!'],
+    ok: ['🙂', 'Das Ergebnis ist ok', 'Es war etwas weniger Einsparung als geplant. Versuch, am nächsten Tag wieder etwas mehr einzusparen.'],
+    low: ['😔', 'Heute hat es nicht geklappt', 'Kopf hoch, ein einzelner Tag entscheidet nichts. Morgen ist ein neuer Tag, und du machst positiv weiter.'],
+  };
+  function celebrateDay(iso) {
+    const b = dayBalance(iso);
+    if (!b) { Celebrate.sound('ok'); toast('Tag abgeschlossen'); return; }
+    const [ico, title, text] = DAY_TEXT[b.level], past = iso < today();
+    $('dayIco').textContent = ico;
+    $('dayTitle').textContent = b.level === 'low' && past ? 'An diesem Tag hat es nicht geklappt' : title;
+    $('dayText').textContent = b.level === 'low' && past ? 'Kopf hoch, ein einzelner Tag entscheidet nichts. Jeder Tag ist ein neuer Anfang, und du machst positiv weiter.' : text;
+    const row = (a, v, cls) => `<div class="${cls || ''}"><span>${a}</span><b class="${v < 0 ? 'neg' : 'pos'}">${signed(v)} kcal</b></div>`;
+    $('dayRows').innerHTML = row('Geplant gespart', b.planned) + row('Zusätzlich gespart', b.extra) + row('Insgesamt gespart', b.total, 'sum');
+    $('dayNote').textContent = burnBonus(iso).active == null ? 'Für diesen Tag fehlen noch Garmin-Daten. Die Bilanz kann sich noch ändern.'
+      : past ? '' : 'Garmin-Stand der letzten Synchronisation. Die Bilanz kann sich heute noch ändern.';
+    $('dayDlg').showModal();
+    Celebrate.sound(b.level);
+    if (b.level === 'great') Celebrate.confetti($('confetti'));
+  }
+  $('dayOk').addEventListener('click', () => $('dayDlg').close());
+  $('dayDlg').addEventListener('close', () => Celebrate.stop($('confetti')));
   $('openDays').addEventListener('click', (e) => { const b = e.target.closest('button[data-day]'); if (!b || !validDate(b.dataset.day)) return; current = b.dataset.day; renderDiary(); window.scrollTo(0, 0); });
 
   // ----- Persönliche Anpassung (Rechnung in calib.js) -----
@@ -415,7 +446,7 @@
     });
     return { from, to: addDays(t, -1), ...Calib.evaluate(days) };
   }
-  const signed = (n) => (n < 0 ? '−' : '+') + fmt0(Math.abs(n));
+  const signed = (n) => (n < 0 ? '−' : n > 0 ? '+' : '') + fmt0(Math.abs(n));
   const signedKg = (n) => (n < 0 ? '−' : '+') + fmt1(Math.abs(n));
   function calibRows(s) {
     const row = (a, b) => `<div><span>${a}</span><b>${b}</b></div>`;
