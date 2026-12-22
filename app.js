@@ -1012,8 +1012,9 @@
       else rows.push(['Fußball (Footbar, Schätzung)', '≈ ' + fmt0(f.est)]);
     }
     const p = db.profile;
-    const hint = p.mode === 'auto' && p.activity > 1 && b.active != null
-      ? `<p class="muted small warn">Achtung: Dein berechnetes Ziel enthält schon Bewegung (Aktivitätsfaktor × ${String(p.activity).replace('.', ',')}). Garmin zählt jede Bewegung als Aktivität, mit dem Bonus würde sie doppelt zählen. Besser unter Einstellungen „nur Grundumsatz (× 1,0)“ wählen.</p>` : '';
+    // × 1,2 deckt Verdauung und leichten Alltag ab, Bewegung kommt von Garmin dazu. Höhere Faktoren enthalten schon Sport.
+    const hint = p.mode === 'auto' && p.activity > 1.2 && b.active != null
+      ? `<p class="muted small warn">Achtung: Dein Aktivitätsfaktor × ${String(p.activity).replace('.', ',')} enthält schon Sport. Zusammen mit dem Bonus würde er doppelt zählen. Besser unter Einstellungen „sitzend“ (× 1,2) wählen.</p>` : '';
     $('burnBody').innerHTML = `<div class="burn">${rows.map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}
       <div class="sum"><span>Bonus für heute</span><b class="pos">+${fmt0(b.total)} kcal</b></div></div>
       <p class="muted small">Wird zu deinem Ziel addiert. ${iso === today() ? 'Garmin-Werte für heute: Stand der letzten Synchronisation. ' : ''}Fußball-Schätzung bewusst vorsichtig (eher zu niedrig).</p>${hint}`;
