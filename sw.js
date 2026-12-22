@@ -1,6 +1,6 @@
 // Offline-Cache. Bei Änderungen an der App die Versionsnummer erhöhen.
-const CACHE = 'gesundheit-v21';
-const FILES = ['./', './index.html', './style.css', './crypto.js', './passkey.js', './off.js', './sync.js', './calib.js', './app.js', './vendor/barcode-detector-3.2.6.js', './vendor/zxing_reader.wasm', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
+const CACHE = 'gesundheit-v22';
+const FILES = ['./', './index.html', './style.css', './crypto.js', './passkey.js', './off.js', './sync.js', './calib.js', './celebrate.js', './app.js', './vendor/barcode-detector-3.2.6.js', './vendor/zxing_reader.wasm', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' }))))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))));

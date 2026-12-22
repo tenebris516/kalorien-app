@@ -85,6 +85,7 @@
       <h2>Tag abschliessen</h2>
       <p class="muted small">Schliesse einen Tag ab, wenn alles eingetragen ist. Nur solche Tage zählen für die persönliche Anpassung.</p>
       <button type="button" class="btn wide" id="doneBtn">Tag als vollständig abschliessen</button>
+      <p class="small center" id="doneSum"></p>
       <div id="openDays"></div>
     </div>
 
@@ -395,6 +396,18 @@
 </dialog>
 
 <!-- Sicherheitsabfrage Löschen -->
+<dialog id="dayDlg" class="confirm day">
+  <canvas id="confetti" aria-hidden="true"></canvas>
+  <div class="dlg">
+    <div class="day-ico" id="dayIco" aria-hidden="true"></div>
+    <h3 class="center" id="dayTitle"></h3>
+    <p class="center" id="dayText"></p>
+    <div class="burn" id="dayRows"></div>
+    <p class="muted small" id="dayNote"></p>
+    <button type="button" class="btn primary wide" id="dayOk">Weiter</button>
+  </div>
+</dialog>
+
 <dialog id="confirmDlg" class="confirm">
   <div class="dlg">
     <h3>Bist du sicher?</h3>
@@ -479,6 +492,7 @@
 <script src="off.js"></script>
 <script src="sync.js"></script>
 <script src="calib.js"></script>
+<script src="celebrate.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

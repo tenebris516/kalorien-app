@@ -176,3 +176,8 @@ dialog.confirm { width: min(380px, 90vw); }
 
 /* Offene Tage */
 .chips { display: flex; flex-wrap: wrap; gap: 8px; } .chips .btn { padding: 8px 12px; font-size: 14px; }
+
+/* Tagesabschluss */
+.day-ico { font-size: 56px; text-align: center; line-height: 1.2; }
+#confetti { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; }
+#doneSum:empty, #dayNote:empty { display: none; }
