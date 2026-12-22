@@ -32,7 +32,7 @@
 
   // Sicherheitsabfrage vor jedem Löschen ("Bist du sicher?")
   let confirmAction = null;
-  function confirmDelete(text, action) { $('confirmText').textContent = text; confirmAction = action; $('confirmDlg').showModal(); }
+  function confirmDelete(text, action, yes = 'Löschen') { $('confirmText').textContent = text; $('confirmYes').textContent = yes; confirmAction = action; $('confirmDlg').showModal(); }
   function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2400); }
 
   // ================= Datenmodell + strenge Prüfung =================
@@ -63,7 +63,8 @@
   function sanitize(d) {
     const out = { v: 1, days: {}, foods: [], goals: { kcal: null, p: null, f: null, c: null }, weights: {}, heightCm: null, goalKg: null,
       profile: { sex: null, birth: null, activity: 1.2, deficit: 500, mode: 'manual' },
-    conn: { token: null, garminWeight: true }, sport: { acts: [], daily: {}, sleep: {}, lastSync: null, lastFootbar: null } };
+    conn: { token: null, garminWeight: true }, sport: { acts: [], daily: {}, sleep: {}, lastSync: null, lastFootbar: null },
+      done: {}, calib: { from: null, adj: [] } };
     if (!d || typeof d !== 'object') return out;
     if (d.days && typeof d.days === 'object') {
       for (const [day, list] of Object.entries(d.days)) {
@@ -95,6 +96,12 @@
     out.sport = { acts, daily: byDate(sp.daily, Sync.cleanDay), sleep: byDate(sp.sleep, Sync.cleanNight),
       lastSync: typeof sp.lastSync === 'string' && !isNaN(Date.parse(sp.lastSync)) ? sp.lastSync.slice(0, 30) : null,
       lastFootbar: typeof sp.lastFootbar === 'string' && !isNaN(Date.parse(sp.lastFootbar)) ? sp.lastFootbar.slice(0, 30) : null };
+    // Abgeschlossene Tage (nur mit Einträgen) und persönliche Anpassung (Verlauf: ab wann wie viele kcal)
+    if (d.done && typeof d.done === 'object') for (const day of Object.keys(d.done)) if (d.done[day] === true && out.days[day]) out.done[day] = true;
+    const ca = d.calib && typeof d.calib === 'object' ? d.calib : {};
+    out.calib = { from: validDate(ca.from) ? ca.from : null,
+      adj: (Array.isArray(ca.adj) ? ca.adj.slice(-500) : []).filter((a) => a && validDate(a.from) && inRange(a.kcal, -3000, 3000))
+        .map((a) => ({ from: a.from, kcal: Math.round(a.kcal) })).sort((a, b) => a.from.localeCompare(b.from)) };
     return out;
   }
   // Übernahme der unverschlüsselten Daten der früheren Versionen (falls auf diesem Gerät vorhanden)
@@ -140,7 +147,7 @@
   function lock(ev, autoFace) {
     if (key && key.raw) key.raw.fill(0); // Datenschlüssel im Speicher überschreiben
     key = null; db = null;
-    $('meals').replaceChildren(); // keine Daten im sichtbaren DOM lassen
+    ['meals', 'calibAsk', 'openDays', 'calibBody'].forEach((id) => $(id).replaceChildren()); // keine Daten im sichtbaren DOM lassen
     showLock(autoFace);
   }
   function afterUnlock() {
@@ -225,6 +232,8 @@
   // ================= Ziele =================
   // Grundumsatz nach Mifflin-St Jeor (1990): 10×kg + 6,25×cm − 5×Alter + 5 (Mann) bzw. − 161 (Frau)
   function ageOn(birth, iso) { const b = toD(birth), d = toD(iso); let a = d.getFullYear() - b.getFullYear(); if (d.getMonth() < b.getMonth() || (d.getMonth() === b.getMonth() && d.getDate() < b.getDate())) a--; return a; }
+  // Persönliche Anpassung in kcal, die an diesem Tag galt (vergangene Tage behalten ihren Wert)
+  const adjFor = (iso) => db.calib.adj.reduce((v, a) => (a.from <= iso ? a.kcal : v), 0);
   function calcFor(iso) {
     const p = db.profile, kg = lastWeightUpTo(iso);
     const missing = [];
@@ -232,8 +241,8 @@
     if (missing.length) return { missing };
     const age = ageOn(p.birth, iso);
     const bmr = 10 * kg + 6.25 * db.heightCm - 5 * age + (p.sex === 'm' ? 5 : -161);
-    const tdee = bmr * p.activity;
-    return { kg, age, bmr, tdee, goal: Math.round(tdee - p.deficit) };
+    const base = bmr * p.activity, adj = adjFor(iso), tdee = base + adj;
+    return { kg, age, bmr, base, adj, tdee, goal: Math.round(tdee - p.deficit) };
   }
   function kcalGoalFor(iso) {
     if (db.profile.mode === 'auto') { const c = calcFor(iso); return c.goal && c.goal > 0 ? c.goal : null; }
@@ -273,7 +282,7 @@
 
   // ================= Tagebuch =================
   const dayEntries = (iso) => db.days[iso] || [];
-  function setDayEntries(iso, arr) { if (arr.length) db.days[iso] = arr; else delete db.days[iso]; save(); }
+  function setDayEntries(iso, arr) { if (arr.length) db.days[iso] = arr; else { delete db.days[iso]; delete db.done[iso]; } save(); }
   const totals = (list) => list.reduce((t, e) => ({ kcal: t.kcal + num(e.kcal), p: t.p + num(e.p), f: t.f + num(e.f), c: t.c + num(e.c) }), { kcal: 0, p: 0, f: 0, c: 0 });
 
   const SVG = 'http://www.w3.org/2000/svg';
@@ -324,6 +333,7 @@
     const tg = sum.c + sum.p + sum.f; setBar($('dayBarC'), sum.c, null, tg); setBar($('dayBarP'), sum.p, g.p, tg); $('dayBarP').parentElement.classList.remove('over'); setBar($('dayBarF'), sum.f, null, tg);
 
     renderBurn(current);
+    renderDone(); renderCalibAsk();
 
     const prev = dayEntries(addDays(current, -1)), week = dayEntries(addDays(current, -7));
     const wdName = toD(current).toLocaleDateString('de-CH', { weekday: 'long' });
@@ -369,6 +379,95 @@
     const it = ev.target.closest('.item'); if (it) { const e = dayEntries(current).find((x) => x.id === it.dataset.id); if (e) openEntry(e.meal, e); }
   });
 
+  // ----- Tag abschliessen (auch nachträglich) -----
+  const fmtDay = (iso) => toD(iso).toLocaleDateString('de-CH', { weekday: 'short', day: '2-digit', month: '2-digit' });
+  function renderDone() {
+    const done = !!db.done[current], has = dayEntries(current).length > 0, future = current > today();
+    $('doneBtn').disabled = !has || future;
+    $('doneBtn').classList.toggle('primary', has && !future && !done);
+    $('doneBtn').textContent = done ? '✓ Tag vollständig (antippen zum Öffnen)' : has ? 'Tag als vollständig abschliessen' : 'Noch nichts eingetragen';
+    const open = Object.keys(db.days).filter((d) => d < today() && d >= addDays(today(), -42) && !db.done[d] && d !== current).sort();
+    $('openDays').innerHTML = open.length ? `<p class="muted small">Noch nicht abgeschlossen:</p><div class="chips">${open.map((d) => `<button type="button" class="btn" data-day="${esc(d)}">${esc(fmtDay(d))}</button>`).join('')}</div>` : '';
+  }
+  $('doneBtn').addEventListener('click', () => {
+    if (!dayEntries(current).length || current > today()) return;
+    if (db.done[current]) delete db.done[current]; else db.done[current] = true;
+    save(); renderDiary(); toast(db.done[current] ? 'Tag abgeschlossen' : 'Tag wieder offen');
+  });
+  $('openDays').addEventListener('click', (e) => { const b = e.target.closest('button[data-day]'); if (!b || !validDate(b.dataset.day)) return; current = b.dataset.day; renderDiary(); window.scrollTo(0, 0); });
+
+  // ----- Persönliche Anpassung (Rechnung in calib.js) -----
+  // Beginn = erster abgeschlossener Tag + 7 Tage. Danach zählen immer die letzten 28 Tage bis gestern.
+  // Nach jeder Entscheidung beginnt ein neuer Zeitraum.
+  function calibState() {
+    if (db.profile.mode !== 'auto') return { status: 'manual' };
+    const first = Object.keys(db.done).sort()[0];
+    if (!first) return { status: 'none' };
+    let start = addDays(first, Calib.SKIP);
+    if (db.calib.from && db.calib.from > start) start = db.calib.from;
+    const due = addDays(start, Calib.WINDOW), t = today();
+    if (t < due) return { status: 'waiting', start, due };
+    const from = addDays(t, -Calib.WINDOW);
+    const missing = calcFor(t).missing; if (missing) return { status: 'profile', missing };
+    const days = Array.from({ length: Calib.WINDOW }, (_, i) => {
+      const iso = addDays(from, i), c = calcFor(iso), b = burnBonus(iso);
+      return { kg: db.weights[iso] ?? null, done: !!db.done[iso], eaten: totals(dayEntries(iso)).kcal, burn: b.active != null && !c.missing ? c.tdee + b.total : null };
+    });
+    return { from, to: addDays(t, -1), ...Calib.evaluate(days) };
+  }
+  const signed = (n) => (n < 0 ? '−' : '+') + fmt0(Math.abs(n));
+  const signedKg = (n) => (n < 0 ? '−' : '+') + fmt1(Math.abs(n));
+  function calibRows(s) {
+    const row = (a, b) => `<div><span>${a}</span><b>${b}</b></div>`;
+    return `<div class="burn">${row('Gegessen (Ø pro Tag)', fmt0(s.eaten) + ' kcal')}${row('Verbrauch berechnet', fmt0(s.calculated) + ' kcal')}${row('Verbrauch laut Waage', fmt0(s.measured) + ' kcal')}${row('Gewicht erwartet', signedKg(s.expected) + ' kg')}${row('Gewicht gemessen (Trend)', signedKg(s.change) + ' kg')}</div>`;
+  }
+  function renderCalibAsk() {
+    const s = calibState(), show = s.status === 'ok' || s.status === 'adjust';
+    $('calibAsk').classList.toggle('hidden', !show);
+    if (!show) { $('calibAsk').replaceChildren(); return; }
+    const pct = fmt0(Math.abs(s.diff) / s.calculated * 100);
+    const range = `<p class="muted small">Ausgewertet: ${esc(fmtDay(s.from))} bis ${esc(fmtDay(s.to))}, ${s.valid} Tage.</p>`;
+    if (s.status === 'ok') {
+      // Lob nur, wenn das Gewicht wirklich gesunken ist. Innerhalb von 10 % heisst sonst nur, dass die Rechnung stimmt.
+      const title = r1(s.change) < 0 ? 'Super, die Abnahme läuft wie geplant' : 'Die Berechnung passt';
+      $('calibAsk').innerHTML = `<h2>${title}</h2>${range}${calibRows(s)}<p class="small">Abweichung ${pct} %, also innerhalb von 10 %. Es wird nichts geändert.</p>
+        <button type="button" class="btn primary wide" data-calib="no">Verstanden</button>`;
+      return;
+    }
+    const goal = calcFor(today()).goal;
+    $('calibAsk').innerHTML = `<h2>Verfügbare Kalorien neu berechnen?</h2>${range}${calibRows(s)}
+      <p class="small">Abweichung ${pct} %. Vorschlag: ${signed(s.step)} kcal pro Tag. Dein Tagesziel ohne Bewegung ändert sich von ${fmt0(goal)} auf <b>${fmt0(goal + s.step)} kcal</b>.</p>
+      <p class="muted small">Das ist eine Schätzung, deshalb wird höchstens die halbe Abweichung übernommen.${s.diff < 0 ? ' Hast du Essen nicht eingetragen, lehne ab: Das sieht hier aus wie ein niedrigerer Verbrauch.' : ''} Nach weiteren 28 Tagen wird erneut geprüft.</p>
+      <div class="actions"><button type="button" class="btn" data-calib="no">Ablehnen</button><button type="button" class="btn primary" data-calib="yes">Übernehmen</button></div>`;
+  }
+  function setAdj(kcal) {
+    const t = today();
+    db.calib.adj = [...db.calib.adj.filter((a) => a.from < t), { from: t, kcal }];
+    db.calib.from = t;
+  }
+  $('calibAsk').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-calib]'); if (!b) return;
+    const s = calibState();
+    if (b.dataset.calib === 'yes' && s.status === 'adjust') { setAdj(Math.max(-3000, Math.min(3000, adjFor(today()) + s.step))); toast('Tagesziel angepasst'); }
+    else db.calib.from = today();
+    save(); renderDiary(); window.scrollTo(0, 0);
+  });
+  // Stand unter „Ergebnisse“
+  function renderCalibInfo() {
+    const s = calibState(), adj = adjFor(today()), p = (t) => `<p class="small">${t}</p>`;
+    let html = '';
+    if (s.status === 'manual') html = p('Nur verfügbar, wenn das Kalorienziel unter Einstellungen auf „Berechnen“ steht.');
+    else if (s.status === 'none') html = p('Startet, sobald du im Tagebuch den ersten Tag als vollständig abschliesst. Das geht auch nachträglich.');
+    else if (s.status === 'waiting') html = p(`Der Zeitraum beginnt am <b>${esc(toD(s.start).toLocaleDateString('de-CH', { day: '2-digit', month: '2-digit', year: 'numeric' }))}</b>. Nächste Prüfung: <b>${esc(toD(s.due).toLocaleDateString('de-CH', { day: '2-digit', month: '2-digit', year: 'numeric' }))}</b>.`);
+    else if (s.status === 'profile') html = p('Für die Berechnung fehlt: ' + esc(s.missing.join(', ')) + '.');
+    else if (s.status === 'incomplete') {
+      html = p(`Noch keine Auswertung möglich (letzte ${Calib.WINDOW} Tage):`)
+        + p(`${s.valid >= Calib.MIN_DAYS ? '✓' : '✗'} Vollständige Tage mit Garmin-Daten: ${s.valid} von mindestens ${Calib.MIN_DAYS}${s.done > s.valid ? ` (${s.done - s.valid} abgeschlossene ohne Garmin-Daten)` : ''}`)
+        + p(`${s.weeks.every((n) => n >= Calib.MIN_WEIGHTS) ? '✓' : '✗'} Gewichtseinträge pro Woche: ${s.weeks.join(', ')} (mindestens je ${Calib.MIN_WEIGHTS})`);
+    } else html = p('Auswertung ist bereit, siehe Tagebuch.');
+    $('calibBody').innerHTML = html + p(`Aktuelle Anpassung: <b>${adj ? signed(adj) + ' kcal' : 'keine'}</b>`);
+  }
+
   // ----- Gewicht im Tagebuch -----
   function lastWeightUpTo(iso) { const ds = Object.keys(db.weights).filter((d) => d <= iso).sort(); return ds.length ? db.weights[ds[ds.length - 1]] : null; }
   const bmi = (kg) => (db.heightCm && kg ? kg / ((db.heightCm / 100) ** 2) : null);
@@ -387,7 +486,7 @@
     const v = numOrNull($('wInput').value);
     if (!inRange(v, 20, 400)) { toast('Bitte ein Gewicht zwischen 20 und 400 kg eingeben'); return; }
     if (current > today()) { toast('Datum liegt in der Zukunft'); return; }
-    db.weights[current] = Math.round(v * 100) / 100; save(); renderWeightCard(); toast('Gewicht gespeichert');
+    db.weights[current] = Math.round(v * 100) / 100; save(); renderWeightCard(); renderCalibAsk(); toast('Gewicht gespeichert');
   });
 
   // ================= Eintrag-Dialog =================
@@ -778,7 +877,7 @@
   }
   function renderStats() {
     if (!db) return;
-    renderKcal(); renderProtein(); renderMacro();
+    renderKcal(); renderProtein(); renderMacro(); renderCalibInfo();
     lineChart('chartWeight', ranges.weight, (kg) => kg, db.goalKg, db.goalKg != null ? `Zielgewicht (${fmt1(db.goalKg)} kg)` : '', fmt1, 0.5);
     weightMeans();
     if (db.heightCm) {
@@ -822,6 +921,7 @@
       heightCm: inRange(h, 100, 250) ? h : null, goalKg: inRange(gw, 20, 400) ? gw : null };
   }
   function renderCalcBox() {
+    $('calibReset').disabled = !adjFor(today());
     const f = formProfile();
     $('defVal').textContent = f.deficit;
     $('proteinInfo').textContent = f.goalKg != null ? `Proteinziel: Zielgewicht ${fmt1(f.goalKg)} kg × 1,6 = ${Math.round(f.goalKg * 1.6)} g pro Tag. Für Fett und Kohlenhydrate gibt es kein Ziel.` : 'Proteinziel: trage ein Zielgewicht ein (Zielgewicht × 1,6 g).';
@@ -833,11 +933,16 @@
     if (c.missing) { box.textContent = 'Für die Berechnung fehlt: ' + c.missing.join(', ') + '.'; return; }
     const row = (a, b, cls) => `<div class="row ${cls || ''}"><span>${a}</span><span>${b}</span></div>`;
     box.innerHTML = row(`Grundumsatz (${fmt1(c.kg)} kg, ${c.age} J.)`, fmt0(c.bmr) + ' kcal')
-      + row(`× Aktivität ${f.activity === 1 ? '1,0' : String(f.activity).replace('.', ',')}`, fmt0(c.tdee) + ' kcal')
+      + row(`× Aktivität ${f.activity === 1 ? '1,0' : String(f.activity).replace('.', ',')}`, fmt0(c.base) + ' kcal')
+      + (c.adj ? row('Persönliche Anpassung', signed(c.adj) + ' kcal') : '')
       + row('− Einsparung', f.deficit + ' kcal')
       + row('Tagesziel', fmt0(c.goal) + ' kcal', 'total')
       + '<div class="note">Grundumsatz nach der Mifflin-St-Jeor-Formel (1990). Das ist eine Schätzung; der echte Bedarf kann abweichen. Wie Arise genau rechnet, ist mir nicht bekannt.</div>';
   }
+  $('calibReset').addEventListener('click', () => {
+    if (!adjFor(today())) return;
+    confirmDelete('Die persönliche Anpassung wird entfernt. Dein Tagesziel wird wieder nur aus der Formel berechnet, und der 28-Tage-Zeitraum beginnt neu.', () => { setAdj(0); save(); renderCalcBox(); renderDiary(); toast('Auf Standard zurückgesetzt'); }, 'Zurücksetzen');
+  });
   ['pSex', 'pBirth', 'pAct', 'pDef', 'gHeight', 'gWeight'].forEach((id) => $(id).addEventListener('input', renderCalcBox));
   function fillSettings() {
     renderFaceInfo();

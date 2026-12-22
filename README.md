@@ -6,6 +6,7 @@ Private Web App (PWA) fürs iPhone: Kalorien- und Makro-Tracker plus Gewicht/BMI
 - Ergebnisse: Kalorien pro Woche/Monat/Jahr, Makro-Verteilung, Gewicht und BMI mit Wochen- und Monatsmitteln
 - Eigene Lebensmittel (pro 100 g / 100 ml / Stück / Portion) und Verlauf
 - Offline nutzbar
+- Persönliche Anpassung (`calib.js`): vergleicht über 28 Tage gegessene kcal und Gewichtstrend mit dem berechneten Verbrauch und schlägt ab 10 % Abweichung eine Korrektur vor
 
 ## Sicherheit
 
