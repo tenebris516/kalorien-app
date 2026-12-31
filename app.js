@@ -63,7 +63,7 @@
   function sanitize(d) {
     const out = { v: 1, days: {}, foods: [], goals: { kcal: null, p: null, f: null, c: null }, weights: {}, heightCm: null, goalKg: null,
       profile: { sex: null, birth: null, activity: 1.2, deficit: 500, mode: 'manual' },
-    conn: { token: null, garminWeight: true }, sport: { acts: [], daily: {}, sleep: {}, lastSync: null, lastFootbar: null },
+    conn: { token: null, garminWeight: true }, sport: { acts: [], daily: {}, sleep: {}, lastSync: null, lastFootbar: null, runFrom: null, runTo: null },
       done: {}, calib: { from: null, adj: [] } };
     if (!d || typeof d !== 'object') return out;
     if (d.days && typeof d.days === 'object') {
@@ -95,7 +95,9 @@
     const byDate = (obj, fn) => { const o = {}; if (obj && typeof obj === 'object') for (const v of Object.values(obj).slice(0, 2000)) { const c = fn(v); if (c) o[c.date] = c; } return o; };
     out.sport = { acts, daily: byDate(sp.daily, Sync.cleanDay), sleep: byDate(sp.sleep, Sync.cleanNight),
       lastSync: typeof sp.lastSync === 'string' && !isNaN(Date.parse(sp.lastSync)) ? sp.lastSync.slice(0, 30) : null,
-      lastFootbar: typeof sp.lastFootbar === 'string' && !isNaN(Date.parse(sp.lastFootbar)) ? sp.lastFootbar.slice(0, 30) : null };
+      lastFootbar: typeof sp.lastFootbar === 'string' && !isNaN(Date.parse(sp.lastFootbar)) ? sp.lastFootbar.slice(0, 30) : null,
+      // Zeitraum, für den Garmin-Aktivitäten lückenlos geladen sind
+      runFrom: validDate(sp.runFrom) ? sp.runFrom : null, runTo: validDate(sp.runTo) ? sp.runTo : null };
     // Abgeschlossene Tage (nur mit Einträgen) und persönliche Anpassung (Verlauf: ab wann wie viele kcal)
     if (d.done && typeof d.done === 'object') for (const day of Object.keys(d.done)) if (d.done[day] === true && out.days[day]) out.done[day] = true;
     const ca = d.calib && typeof d.calib === 'object' ? d.calib : {};
@@ -147,7 +149,7 @@
   function lock(ev, autoFace) {
     if (key && key.raw) key.raw.fill(0); // Datenschlüssel im Speicher überschreiben
     key = null; db = null;
-    ['meals', 'calibAsk', 'openDays', 'calibBody', 'doneSum', 'dayRows'].forEach((id) => $(id).replaceChildren()); // keine Daten im sichtbaren DOM lassen
+    ['meals', 'calibAsk', 'openDays', 'calibBody', 'doneSum', 'dayRows', 'actList', 'dayList', 'runCompare', 'runDist', 'runPace', 'runHr', 'runTable', 'runPick', 'runPickBody'].forEach((id) => $(id).replaceChildren()); // keine Daten im sichtbaren DOM lassen
     showLock(autoFace);
   }
   function afterUnlock() {
@@ -1185,6 +1187,7 @@
     $('spDist').textContent = dist ? fmtKm(dist) : '–';
     const act = Object.values(sp.daily).filter((d) => d.date >= mon && d.date <= t && d.kcalActive != null);
     $('spKcal').textContent = act.length ? fmt0(act.reduce((x, d) => x + d.kcalActive, 0)) : '–';
+    renderRuns();
     const acts = sp.acts.slice().sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time)).slice(0, 40);
     $('actList').innerHTML = acts.length ? acts.map((a) => {
       const title = a.src === 'footbar' ? `Footbar: ${ACT_NAMES[a.type] || 'Fußball'}` : (a.name || ACT_NAMES[a.type] || 'Aktivität');
@@ -1205,6 +1208,135 @@
     }).join('') : '<p class="muted small">Noch keine Tageswerte.</p>';
   }
 
+  // ----- Lauf-Dashboard -----
+  let runRange = 'week', runSel = null, runPickId = null;
+  const RUN_COL = '#4a6cf7', RUN_COL_SEL = '#f2f2f4';
+  const dm = (iso, y) => toD(iso).toLocaleDateString('de-CH', { day: '2-digit', month: '2-digit', ...(y ? { year: '2-digit' } : {}) });
+  const km1 = (m) => fmt1(m / 1000);
+  // Letzte 12 Wochen (Mo–So) bzw. 12 Kalendermonate, der letzte Zeitraum läuft noch.
+  function runBuckets() {
+    const t = today(), out = [];
+    for (let i = 11; i >= 0; i--) {
+      if (runRange === 'week') {
+        const a = addDays(mondayOf(t), -7 * i), b = addDays(a, 6);
+        out.push({ a, b, label: i % 3 === 2 ? dm(a) : '', name: `${dm(a)}–${dm(b)}` });
+      } else {
+        const s = toD(t); s.setDate(1); s.setMonth(s.getMonth() - i);
+        const e = new Date(s); e.setMonth(e.getMonth() + 1); e.setDate(0);
+        out.push({ a: isoDate(s), b: isoDate(e), label: i % 2 === 0 ? s.toLocaleDateString('de-CH', { month: 'short' }).slice(0, 3) : '', name: s.toLocaleDateString('de-CH', { month: 'short', year: 'numeric' }) });
+      }
+    }
+    return out;
+  }
+  // Unterschied in Worten. Nur beim Tempo gilt eine Richtung als besser; Puls und Distanz bleiben neutral.
+  const delta = (v, f) => (v > 0 ? '+' : v < 0 ? '−' : '±') + f(Math.abs(v));
+  function paceDiff(now, before) {
+    const d = Math.round(now) - Math.round(before);
+    return d === 0 ? 'gleich' : `<span class="${d < 0 ? 'pos' : ''}">${Math.abs(d)} s ${d < 0 ? 'schneller' : 'langsamer'}</span>`;
+  }
+  const hrDiff = (now, before) => (now == null || before == null ? '–' : `${delta(Math.round(now) - Math.round(before), fmt0)} bpm`);
+  const hrText = (v) => (v == null ? '–' : fmt0(v));
+
+  function runChart(id, bs, sel, valueOf, fmtFn, kind) {
+    const svg = $(id), f = chartFrame(svg);
+    f.H = 150; svg.setAttribute('viewBox', `0 0 ${f.W} ${f.H}`);
+    const pts = bs.map((b, i) => [i, b.s ? valueOf(b.s) : null]).filter(([, v]) => v != null);
+    if (!pts.length) { svg.appendChild(el('text', { x: f.W / 2, y: f.H / 2, 'text-anchor': 'middle' }, 'Keine Werte in diesem Zeitraum')); return; }
+    const vs = pts.map(([, v]) => v), bar = kind === 'bar';
+    // Achse auf 4 gleiche, ganze Schritte runden, damit die Beschriftung stimmt.
+    const pad = bar ? 0 : 4, lo = bar ? 0 : Math.floor(Math.min(...vs) - pad), st = Math.max(1, Math.ceil((Math.max(...vs) + pad - lo) / 4)), hi = lo + 4 * st;
+    const h = f.H - f.pt - f.pb, slot = (f.W - f.pl - f.pr) / bs.length, x = (i) => f.pl + slot * (i + 0.5);
+    const y = (v) => { const p = (v - lo) / (hi - lo); return f.pt + (kind === 'pace' ? p : 1 - p) * h; };
+    yAxis(svg, f, lo, hi, y, fmtFn);
+    bs.forEach((b, i) => { if (b.label) svg.appendChild(el('text', { x: x(i), y: f.H - 6, 'text-anchor': 'middle' }, b.label)); });
+    if (bar) {
+      const bw = Math.min(24, slot * 0.6);
+      pts.forEach(([i, v]) => { const yy = Math.min(y(v), y(0) - 2), r = Math.min(4, y(0) - yy);
+        svg.appendChild(el('path', { d: `M${x(i) - bw / 2},${y(0)}V${yy + r}q0,${-r} ${r},${-r}H${x(i) + bw / 2 - r}q${r},0 ${r},${r}V${y(0)}Z`, fill: i === sel ? RUN_COL_SEL : RUN_COL })); });
+    } else {
+      svg.appendChild(el('path', { d: pts.map(([i, v], k) => `${k ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(''), fill: 'none', stroke: RUN_COL, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+      pts.forEach(([i, v]) => svg.appendChild(el('circle', { cx: x(i), cy: y(v), r: i === sel ? 6 : 4, fill: i === sel ? RUN_COL_SEL : RUN_COL, stroke: '#161618', 'stroke-width': 2 })));
+    }
+    svg.onclick = (e) => {
+      const r = svg.getBoundingClientRect(), i = Math.floor(((e.clientX - r.left) / r.width * f.W - f.pl) / slot);
+      if (bs[i] && bs[i].s) { runSel = bs[i].a; renderRuns(); }
+    };
+  }
+
+  function renderRuns() {
+    const runs = Running.runsOf(db.sport.acts), bs = runBuckets(), t = today();
+    for (const b of bs) b.s = Running.summary(runs.filter((r) => r.date >= b.a && r.date <= b.b));
+    const filled = bs.map((b, i) => i).filter((i) => bs[i].s);
+    $('runBody').classList.toggle('hidden', !filled.length);
+    $('runMoreBtn').classList.toggle('hidden', !hasToken());
+    const from = db.sport.runFrom;
+    $('runInfo').textContent = (filled.length ? '' : runs.length ? 'Keine Läufe in diesem Zeitraum. ' : 'Noch keine Läufe mit Distanz und Zeit von Garmin. ')
+      + (from ? `Garmin-Läufe geladen ab ${toD(from).toLocaleDateString('de-CH')}.` : 'Ältere Läufe werden beim nächsten Synchronisieren geladen.');
+    if (filled.length) {
+      let sel = filled.find((i) => bs[i].a === runSel); if (sel == null) sel = filled[filled.length - 1];
+      const prev = filled.filter((i) => i < sel).pop(), A = bs[sel], P = prev == null ? null : bs[prev];
+      const running = A.b >= t && A.a <= t;
+      const row = (k, now, before, diff) => `<tr><td>${k}</td><td>${now}</td><td>${before}</td><td>${diff}</td></tr>`;
+      $('runCompare').innerHTML = `<table class="run-t"><tr><th></th><th>${esc(A.name)}${running ? ' (läuft)' : ''}</th><th>${P ? esc(P.name) : 'davor'}</th><th>Unterschied</th></tr>
+        ${row('Läufe', A.s.n, P ? P.s.n : '–', P ? delta(A.s.n - P.s.n, fmt0) : '–')}
+        ${row('Distanz', `${km1(A.s.dist)} km`, P ? `${km1(P.s.dist)} km` : '–', P ? `${delta(r1(A.s.dist / 1000) - r1(P.s.dist / 1000), fmt1)} km` : '–')}
+        ${row('Tempo', Running.fmtPace(A.s.pace), P ? Running.fmtPace(P.s.pace) : '–', P ? paceDiff(A.s.pace, P.s.pace) : '–')}
+        ${row('Ø Puls', hrText(A.s.hr), P ? hrText(P.s.hr) : '–', P ? hrDiff(A.s.hr, P.s.hr) : '–')}</table>`;
+      runChart('runDist', bs, sel, (s) => s.dist / 1000, fmt0, 'bar');
+      runChart('runPace', bs, sel, (s) => s.pace, Running.fmtPace, 'pace');
+      runChart('runHr', bs, sel, (s) => s.hr, fmt0, 'line');
+      $('runTable').innerHTML = `<table class="run-t"><tr><th>Zeitraum</th><th>Läufe</th><th>km</th><th>min/km</th><th>Ø Puls</th></tr>${filled.slice().reverse().map((i) => { const { name, s } = bs[i];
+        return `<tr><td>${esc(name)}</td><td>${s.n}</td><td>${km1(s.dist)}</td><td>${Running.fmtPace(s.pace)}</td><td>${hrText(s.hr)}</td></tr>`; }).join('')}</table>`;
+    }
+    renderRunPick(runs);
+  }
+
+  function renderRunPick(runs) {
+    $('runPickCard').classList.toggle('hidden', !runs.length); if (!runs.length) return;
+    const run = runs.find((r) => r.id === runPickId) || runs[0], sel = $('runPick');
+    sel.replaceChildren(...runs.map((r) => { const o = document.createElement('option'); o.value = r.id; o.textContent = `${dm(r.date, true)} · ${km1(r.dist)} km · ${r.name || 'Laufen'}`; return o; }));
+    sel.value = run.id;
+    const prev = Running.similarBefore(runs, run), one = Running.summary([run]), avg = Running.summary(prev);
+    const row = (r, cls) => { const s = Running.summary([r]); return `<tr class="${cls}"><td>${dm(r.date, true)}</td><td>${km1(r.dist)}</td><td>${fmtDur(r.dur)}</td><td>${Running.fmtPace(s.pace)}</td><td>${hrText(s.hr)}</td></tr>`; };
+    $('runPickBody').innerHTML = `<table class="run-t"><tr><th>Datum</th><th>km</th><th>Zeit</th><th>min/km</th><th>Ø Puls</th></tr>${row(run, 'sel')}${prev.map((r) => row(r, '')).join('')}</table>`
+      + (avg ? `<p>Gegenüber ${prev.length === 1 ? 'der vorherigen ähnlichen Einheit' : `dem Schnitt der letzten ${prev.length} ähnlichen Einheiten`}: Tempo <b>${paceDiff(one.pace, avg.pace)}</b>${one.hr != null && avg.hr != null ? `, Puls <b>${hrDiff(one.hr, avg.hr)}</b>` : ''}.</p>`
+        : '<p>Davor gibt es keinen geladenen Lauf mit ähnlicher Distanz.</p>')
+      + '<p class="muted small">Ähnlich = Distanz höchstens 1 km kürzer oder länger, höchstens 3 Einheiten vor dem gewählten Lauf. Strecke, Höhenmeter und Wetter sind nicht berücksichtigt.</p>';
+  }
+  $('runSeg').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-r]'); if (!b || !db) return;
+    runRange = b.dataset.r; runSel = null;
+    $('runSeg').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+    renderRuns();
+  });
+  $('runPick').addEventListener('change', () => { if (db) { runPickId = $('runPick').value; renderRunPick(Running.runsOf(db.sport.acts)); } });
+  $('runMoreBtn').addEventListener('click', () => runSync({ footbar: false, older: true }));
+
+  // Der Server-Teil liefert höchstens 50 Aktivitäten pro Abruf. Kommt so viel zurück, Zeitraum halbieren.
+  const ACT_LIMIT = 50;
+  async function fetchActs(start, end, token) {
+    const r = await Sync.call(`/garmin/activities?start=${start}&end=${end}`, token);
+    if (!r.ok || !Array.isArray(r.data)) return { r, list: null };
+    if (r.data.length < ACT_LIMIT || start === end) return { r, list: r.data.slice(0, 200).map(Sync.garminActivity) };
+    const mid = addDays(start, Math.floor((toD(end) - toD(start)) / 86400000 / 2));
+    const a = await fetchActs(start, mid, token); if (!a.list) return a;
+    const b = await fetchActs(addDays(mid, 1), end, token); if (!b.list) return b;
+    return { r, list: [...a.list, ...b.list] };
+  }
+  // Lädt rückwärts in 30-Tage-Schritten bis zum Zieldatum. Bei einem Fehler geht es beim nächsten Mal dort weiter.
+  async function loadOlder(target, token, status) {
+    const own = db; // nach Sperren und Entsperren ist db ein neues Objekt, dann abbrechen
+    while (db === own && own.sport.runFrom > target) {
+      const end = addDays(db.sport.runFrom, -1), s = addDays(end, -29), start = s < target ? target : s;
+      status(`Garmin: ältere Aktivitäten ab ${toD(start).toLocaleDateString('de-CH')} …`);
+      const { r, list } = await fetchActs(start, end, token);
+      if (db !== own) return null;
+      if (!list) return r;
+      mergeActs(list); db.sport.runFrom = start; save(); // Zwischenstand behalten
+    }
+    return null;
+  }
+
   function mergeActs(list) {
     const map = new Map(db.sport.acts.map((a) => [a.id, a]));
     for (const a of list) if (a) map.set(a.id, a);
@@ -1213,20 +1345,24 @@
 
   let syncing = false;
   async function runSync(opts) {
-    const { footbar = true, auto = false } = opts && typeof opts === 'object' && !(opts instanceof Event) ? opts : {};
+    const { footbar = true, auto = false, older = false } = opts && typeof opts === 'object' && !(opts instanceof Event) ? opts : {};
     if (syncing || !db) return;
     if (!hasToken()) { if (!auto) toast(ERR_TEXT.no_token); return; }
-    syncing = true; $('syncBtn').disabled = true;
-    const token = db.conn.token, t = today(), msgs = [];
+    syncing = true; $('syncBtn').disabled = $('runMoreBtn').disabled = true;
+    const own = db, token = db.conn.token, t = today(), msgs = [];
     const status = (m) => { $('syncStatus').textContent = m; };
     try {
-      const first = !db.sport.lastSync;
       const from = (days) => addDays(t, -(days - 1));
       // Garmin
       status('Garmin: Aktivitäten …');
-      let r = await Sync.call(`/garmin/activities?start=${from(first ? 90 : 30)}&end=${t}`, token);
-      if (r.ok && Array.isArray(r.data)) {
-        mergeActs(r.data.slice(0, 200).map(Sync.garminActivity));
+      // Letzte 30 Tage; war der letzte erfolgreiche Abruf länger her, ab dort (höchstens 1 Jahr), damit keine Lücke entsteht.
+      const to = db.sport.runTo, start = to && to < from(30) ? (to < from(365) ? from(365) : to) : from(30);
+      let { r, list: acts } = await fetchActs(start, t, token);
+      if (db !== own) return;
+      if (acts) {
+        mergeActs(acts);
+        if (!db.sport.runFrom || (to && to < start)) db.sport.runFrom = start;
+        db.sport.runTo = t;
         status('Garmin: Tageswerte …');
         const d = await Sync.call(`/garmin/daily?start=${from(30)}&end=${t}`, token);
         if (d.ok && d.data && Array.isArray(d.data.data)) for (const x of d.data.data.slice(0, 400)) { const c = Sync.garminDaily(x); if (c) db.sport.daily[c.date] = c; }
@@ -1240,7 +1376,14 @@
           if (w.ok) for (const x of Sync.garminWeights(w.data)) if (db.weights[x.date] == null && x.kg >= 20 && x.kg <= 400) { db.weights[x.date] = x.kg; added++; }
           if (added) msgs.push(added === 1 ? '1 Gewichtswert übernommen' : `${added} Gewichtswerte übernommen`);
         }
+        // Für das Lauf-Dashboard: einmalig 12 Kalendermonate, per Knopf jeweils ein weiteres Jahr zurück.
+        const y = toD(t); y.setDate(1); y.setMonth(y.getMonth() - 11);
+        const nRuns = Running.runsOf(db.sport.acts).length;
+        const err = await loadOlder(older && db.sport.runFrom <= isoDate(y) ? addDays(db.sport.runFrom, -365) : isoDate(y), token, status);
+        if (db !== own) return;
         msgs.push('Garmin ok');
+        if (err) msgs.push('Ältere Läufe unvollständig: ' + errText(err));
+        else if (older) { const n = Running.runsOf(db.sport.acts).length - nRuns; msgs.push(n === 0 ? 'Keine älteren Läufe gefunden' : n === 1 ? '1 älterer Lauf geladen' : `${n} ältere Läufe geladen`); }
       } else msgs.push('Garmin: ' + errText(r));
       db.sport.lastSync = new Date().toISOString();
       // Footbar (Gratistarif: 100 Anfragen pro Woche, deshalb automatisch nur alle 12 Stunden)
@@ -1278,7 +1421,7 @@
       await save();
       status((auto ? 'Automatisch: ' : '') + msgs.join(' · '));
     } finally {
-      syncing = false; $('syncBtn').disabled = false;
+      syncing = false; $('syncBtn').disabled = $('runMoreBtn').disabled = false;
       if (db && !$('pageSport').classList.contains('hidden')) renderSport();
       if (db && !$('pageDiary').classList.contains('hidden')) renderDiary();
     }

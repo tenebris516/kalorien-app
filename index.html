@@ -181,6 +181,28 @@
       </div>
     </div>
     <div class="card">
+      <h2>Laufen</h2>
+      <div class="seg" id="runSeg"><button type="button" data-r="week" class="on">Wochen</button><button type="button" data-r="month">Monate</button></div>
+      <div id="runBody">
+        <div id="runCompare" aria-live="polite"></div>
+        <h3 class="run-h">Distanz (km)</h3>
+        <svg id="runDist" class="chart run" role="img" aria-label="Laufdistanz pro Zeitraum"></svg>
+        <h3 class="run-h">Tempo (min/km), oben = schneller</h3>
+        <svg id="runPace" class="chart run" role="img" aria-label="Durchschnittstempo pro Zeitraum"></svg>
+        <h3 class="run-h">Ø Herzfrequenz (bpm)</h3>
+        <svg id="runHr" class="chart run" role="img" aria-label="Durchschnittliche Herzfrequenz pro Zeitraum"></svg>
+        <p class="muted small">Tippe in ein Diagramm, um einen Zeitraum mit dem davor zu vergleichen.</p>
+        <details><summary>Als Tabelle</summary><div id="runTable"></div></details>
+      </div>
+      <p class="muted small" id="runInfo"></p>
+      <button type="button" class="btn wide" id="runMoreBtn">Ältere Läufe laden</button>
+    </div>
+    <div class="card" id="runPickCard">
+      <h2>Einheit vergleichen</h2>
+      <label>Lauf<select id="runPick"></select></label>
+      <div id="runPickBody" aria-live="polite"></div>
+    </div>
+    <div class="card">
       <h2>Aktivitäten</h2>
       <div class="list tall" id="actList"></div>
       <p class="muted small">Fußball-Statistiken: stats powered by Footbar.</p>
@@ -493,6 +515,7 @@
 <script src="off.js"></script>
 <script src="sync.js"></script>
 <script src="calib.js"></script>
+<script src="running.js"></script>
 <script src="celebrate.js"></script>
 <script src="app.js"></script>
 </body>
