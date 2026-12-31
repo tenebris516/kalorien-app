@@ -181,3 +181,15 @@ dialog.confirm { width: min(380px, 90vw); }
 .day-ico { font-size: 56px; text-align: center; line-height: 1.2; }
 #confetti { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; }
 #doneSum:empty, #dayNote:empty { display: none; }
+
+/* Lauf-Dashboard */
+.run-h { font-size: 14px; font-weight: 600; margin: 18px 0 4px; }
+.chart.run { height: 150px; cursor: pointer; }
+.run-t { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 12px; font-variant-numeric: tabular-nums; }
+.run-t th { color: var(--muted); font-weight: 500; font-size: 12px; }
+.run-t th, .run-t td { text-align: right; padding: 8px 0 8px 6px; border-top: 1px solid var(--line); }
+.run-t tr:first-child th { border-top: 0; }
+.run-t th:first-child, .run-t td:first-child { text-align: left; padding-left: 0; }
+.run-t tr.sel td { font-weight: 700; }
+.run-t .pos { color: var(--green); }
+#runBody details { margin: 10px 0; } #runBody summary { color: var(--muted); font-size: 14px; padding: 8px 0; cursor: pointer; }
