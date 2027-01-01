@@ -64,7 +64,7 @@
     const out = { v: 1, days: {}, foods: [], goals: { kcal: null, p: null, f: null, c: null }, weights: {}, heightCm: null, goalKg: null,
       profile: { sex: null, birth: null, activity: 1.2, deficit: 500, mode: 'manual' },
     conn: { token: null, garminWeight: true }, sport: { acts: [], daily: {}, sleep: {}, lastSync: null, lastFootbar: null, runFrom: null, runTo: null, runTypes: {} },
-      done: {}, calib: { from: null, adj: [] }, stabi: Stabi.clean(null, uid, validDate) };
+      done: {}, calib: { from: null, adj: [] }, stabi: Stabi.clean(null, uid, validDate), remind: Reminder.clean(null) };
     if (!d || typeof d !== 'object') return out;
     if (d.days && typeof d.days === 'object') {
       for (const [day, list] of Object.entries(d.days)) {
@@ -101,6 +101,7 @@
     // Von Hand gewählte Lauftypen, getrennt von den Garmin-Daten, damit ein Abruf sie nie überschreibt
     if (sp.runTypes && typeof sp.runTypes === 'object') for (const [id, ty] of Object.entries(sp.runTypes).slice(0, 5000)) if (/^g\d{1,16}$/.test(id) && Object.hasOwn(Running.TYPES, ty)) out.sport.runTypes[id] = ty;
     out.stabi = Stabi.clean(d.stabi, uid, validDate);
+    out.remind = Reminder.clean(d.remind);
     // Abgeschlossene Tage (nur mit Einträgen) und persönliche Anpassung (Verlauf: ab wann wie viele kcal)
     if (d.done && typeof d.done === 'object') for (const day of Object.keys(d.done)) if (d.done[day] === true && out.days[day]) out.done[day] = true;
     const ca = d.calib && typeof d.calib === 'object' ? d.calib : {};
@@ -152,14 +153,14 @@
   function lock(ev, autoFace) {
     if (key && key.raw) key.raw.fill(0); // Datenschlüssel im Speicher überschreiben
     key = null; db = null;
-    ['meals', 'calibAsk', 'openDays', 'calibBody', 'doneSum', 'dayRows', 'actList', 'dayList', 'runCompare', 'runWarn', 'runDist', 'runLong', 'runEff', 'runPace', 'runHr', 'runTable', 'runPick', 'runPickBody', 'stabiCard', 'stabiWeek', 'stabiLog'].forEach((id) => $(id).replaceChildren()); // keine Daten im sichtbaren DOM lassen
+    ['meals', 'calibAsk', 'openDays', 'calibBody', 'doneSum', 'dayRows', 'actList', 'dayList', 'runCompare', 'runWarn', 'runDist', 'runLong', 'runEff', 'runPace', 'runHr', 'runTable', 'runPick', 'runPickBody', 'stabiCard', 'stabiWeek', 'stabiLog', 'remState'].forEach((id) => $(id).replaceChildren()); // keine Daten im sichtbaren DOM lassen
     showLock(autoFace);
   }
   function afterUnlock() {
     failCount = 0;
     $('pw1').value = ''; $('pw2').value = ''; $('lockErr').textContent = '';
     $('lock').classList.add('hidden'); $('app').classList.remove('hidden');
-    current = today(); showPage('pageDiary'); renderAll(); setTimeout(autoSync, 300);
+    current = today(); showPage(openSport ? 'pageSport' : 'pageDiary'); openSport = false; renderAll(); setTimeout(autoSync, 300); syncRemind();
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   }
   let faceBusy = false;
@@ -207,13 +208,13 @@
   });
   $('resetAllBtn').addEventListener('click', () => {
     if (!confirm('Alle Daten auf diesem Gerät endgültig löschen und neu beginnen? Das kann nicht rückgängig gemacht werden.')) return;
-    localStorage.removeItem(VAULT_KEY); showLock(); toast('Alle Daten gelöscht');
+    Reminder.drop(); localStorage.removeItem(VAULT_KEY); showLock(); toast('Alle Daten gelöscht');
   });
   let hiddenAt = 0;
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { hiddenAt = Date.now(); return; }
     if (key && hiddenAt && Date.now() - hiddenAt > LOCK_AFTER_MS) { lock(null, true); return; }
-    if (key) { renderAll(); autoSync(); }
+    if (key) { renderAll(); autoSync(); syncRemind(); }
   });
 
   $('confirmNo').addEventListener('click', () => { confirmAction = null; $('confirmDlg').close(); });
@@ -1004,7 +1005,7 @@
     $('pAct').value = String(p.activity); $('pDef').value = String(p.deficit);
     $('gKcal').value = s(db.goals.kcal); $('gHeight').value = s(db.heightCm); $('gWeight').value = s(db.goalKg);
     setKcalMode(p.mode);
-    fillConn(); fillStabi();
+    fillConn(); fillStabi(); fillRemind();
     $('storageInfo').textContent = '';
     if (navigator.storage && navigator.storage.persisted) navigator.storage.persisted().then((x) => { $('storageInfo').textContent = x ? 'Der Browser hat den Speicher als dauerhaft markiert.' : 'Der Browser hat den Speicher nicht als dauerhaft markiert. Bitte regelmäßig ein Backup exportieren.'; }).catch(() => {});
   }
@@ -1046,7 +1047,7 @@
   $('wipeBtn').addEventListener('click', () => {
     if (!confirm('Alle Daten auf diesem Gerät endgültig löschen? Das kann nicht rückgängig gemacht werden.')) return;
     if (!confirm('Wirklich? Ohne Backup sind die Daten danach weg.')) return;
-    localStorage.removeItem(VAULT_KEY); lock(); toast('Alle Daten gelöscht');
+    Reminder.drop(); localStorage.removeItem(VAULT_KEY); lock(); toast('Alle Daten gelöscht');
   });
 
   // ----- Passwort-Dialog (Ändern / Import) -----
@@ -1108,6 +1109,8 @@
     unauthorized: 'Zugangscode wird abgelehnt. Ist er in Cloudflare als Secret APP_TOKEN hinterlegt?',
     forbidden: 'Server lehnt die Adresse der App ab.',
     network: 'Server nicht erreichbar (offline?).', timeout: 'Server antwortet nicht.',
+    push_not_configured: 'Mitteilungen sind auf dem Server noch nicht eingerichtet.', push_not_active: 'Auf dem Server ist keine Erinnerung aktiv. Bitte aus- und wieder einschalten.',
+    push_expired: 'Die Push-Adresse ist abgelaufen. Bitte aus- und wieder einschalten.', push_failed: 'Apple hat die Mitteilung nicht angenommen.',
     garmin_key_missing: 'Garmin-Key fehlt in Cloudflare.', garmin_token_failed: 'Garmin lehnt den Key ab (abgelaufen oder gelöscht?).',
     garmin_token_format_unknown: 'Garmin-Antwort hat ein unerwartetes Format.', garmin_rate_limited: 'Garmin: zu viele Anfragen, später erneut versuchen.',
     footbar_not_configured: 'Footbar-Zugang fehlt in Cloudflare.', footbar_not_connected: 'Footbar ist noch nicht verbunden.',
@@ -1746,7 +1749,7 @@
   $('stabiDays').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-d]'); if (!b || !db) return;
     const d = Number(b.dataset.d), s = db.stabi; s.days = s.days.includes(d) ? s.days.filter((x) => x !== d) : [...s.days, d];
-    save(); fillStabi();
+    save(); fillStabi(); clearTimeout(remTimer); remTimer = setTimeout(syncRemind, 800);
   });
   function renderExList() {
     const list = db.stabi.exercises;
@@ -1784,6 +1787,81 @@
   $('exDelete').addEventListener('click', () => {
     const x = db.stabi.exercises.find((y) => y.id === $('exId').value); if (!x) return;
     confirmDelete(`„${x.name}“ wird aus dem Programm gelöscht. Der Verlauf bleibt erhalten.`, () => { if (!db) return; db.stabi.exercises = db.stabi.exercises.filter((y) => y.id !== x.id); save(); exForm(); renderExList(); });
+  });
+
+  // ================= Push-Erinnerung ans Stabi-Training =================
+  const DAY_NAMES = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+  const REM_EVERY = 24 * 60 * 60 * 1000;
+  let remTimer = null, remKey = null, remChain = Promise.resolve(), openSport = location.hash === '#sport';
+  if (openSport) window.history.replaceState(null, '', location.pathname);
+  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (e) => {
+    if (e.data !== 'open-sport') return;
+    if (db && !document.querySelector('dialog[open]')) showPage('pageSport'); else if (!db) openSport = true;
+  });
+
+  async function fillRemind(msg) {
+    if (!db) return;
+    const own = db, set = (text, btn, test) => {
+      if (db !== own) return;
+      $('remState').textContent = msg || text; $('remBtn').textContent = btn || ''; $('remBtn').classList.toggle('hidden', !btn); $('remTest').classList.toggle('hidden', !test);
+    };
+    if (!Reminder.supported()) { set('Mitteilungen gehen auf dem iPhone nur, wenn du die App vom Home-Bildschirm öffnest.'); return; }
+    if (!hasToken()) { set(ERR_TEXT.no_token); return; }
+    const sub = await Reminder.current().catch(() => null);
+    if (db !== own) return;
+    const days = [1, 2, 3, 4, 5, 6, 0].filter((d) => db.stabi.days.includes(d)).map((d) => DAY_NAMES[d]).join(', ');
+    if (db.remind.on && sub && !db.remind.sig.endsWith(`|${[...db.stabi.days].sort()}`)) set('Trainingstage noch nicht an den Server übertragen. Das wird beim nächsten Öffnen wiederholt.', 'Erinnerung ausschalten');
+    else if (db.remind.on && sub) set(days ? `Aktiv: ${days} um 19:00 Uhr` : 'Aktiv, aber kein Trainingstag ausgewählt.', 'Erinnerung ausschalten', true);
+    else if (db.remind.on) set('Auf diesem Gerät nicht mehr aktiv. Bitte neu einschalten.', 'Erinnerung einschalten');
+    else set('Ausgeschaltet', 'Erinnerung einschalten');
+    // Schlüssel vorab holen, damit das Einschalten direkt auf den Fingertipp folgt
+    if (!sub && !remKey) fetchRemKey();
+  }
+  async function fetchRemKey() {
+    const r = await Sync.call('/push/status', db.conn.token);
+    if (r.ok && r.data && Reminder.validKey(r.data.publicKey)) remKey = r.data.publicKey;
+    return r;
+  }
+  // Tage und Push-Adresse an den Server geben: nach jeder Änderung und sonst höchstens einmal am Tag.
+  // Schlägt es fehl (z. B. offline), wird es beim nächsten Öffnen wiederholt.
+  function syncRemind() {
+    remChain = remChain.then(async () => {
+      const own = db; if (!own || !own.remind.on || !hasToken()) return null;
+      const sub = await Reminder.current(); if (!sub || db !== own) return null;
+      const body = Reminder.payload(sub, own.stabi.days), sig = `${body.endpoint}|${body.days}`, age = Date.now() - own.remind.at;
+      if (own.remind.sig === sig && age >= 0 && age < REM_EVERY) return null;
+      const r = await Sync.call('/push/subscribe', own.conn.token, 'POST', body);
+      if (db !== own) return r;
+      if (r.ok) { own.remind.sig = sig; own.remind.at = Date.now(); save(); }
+      fillRemind(r.ok ? '' : `Trainingstage noch nicht an den Server übertragen: ${errText(r)}`);
+      return r;
+    }).catch(() => null);
+    return remChain;
+  }
+  $('remBtn').addEventListener('click', async () => {
+    const own = db; if (!own) return;
+    $('remBtn').disabled = true;
+    try {
+      if (own.remind.on && await Reminder.current()) {
+        own.remind = Reminder.clean(null); save();
+        await remChain;
+        await Sync.call('/push/unsubscribe', own.conn.token, 'POST');
+        await Reminder.drop(); // wirkt auch, wenn der Server gerade nicht erreichbar ist
+        fillRemind(); return;
+      }
+      if (await Notification.requestPermission() !== 'granted') { fillRemind('Mitteilungen sind nicht erlaubt. Du kannst sie in den iPhone-Einstellungen unter Mitteilungen → Gesundheit erlauben.'); return; }
+      if (!remKey) { const r = await fetchRemKey(); if (!remKey) { fillRemind(errText(r)); return; } }
+      await Reminder.subscribe(remKey);
+      if (db !== own) return;
+      own.remind = { on: true, sig: '', at: 0 }; save();
+      const r = await syncRemind();
+      if (r && r.ok) toast('Erinnerung eingeschaltet');
+    } catch (e) { fillRemind('Einschalten hat nicht geklappt. Bitte nochmals versuchen.'); } finally { $('remBtn').disabled = false; }
+  });
+  $('remTest').addEventListener('click', async () => {
+    if (!db) return;
+    $('remTest').disabled = true;
+    try { const r = await Sync.call('/push/test', db.conn.token, 'POST'); if (db) fillRemind(r.ok ? 'Test-Mitteilung verschickt. Sie sollte gleich erscheinen.' : errText(r)); } finally { $('remTest').disabled = false; }
   });
 
   // ================= Start =================
