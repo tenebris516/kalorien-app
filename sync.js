@@ -15,14 +15,15 @@
     return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   }
 
-  async function call(path, token, method = 'GET') {
+  async function call(path, token, method = 'GET', body = null) {
     if (!TOKEN_RE.test(token || '')) return { ok: false, status: 0, error: 'no_token' };
     const ctl = new AbortController();
     const t = setTimeout(() => ctl.abort(), 25000);
     try {
       const res = await fetch(WORKER + path, {
         method, signal: ctl.signal, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer',
-        headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' },
+        headers: { Authorization: 'Bearer ' + token, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        ...(body ? { body: JSON.stringify(body) } : {}),
       });
       let data = null;
       try { data = await res.json(); } catch (e) { data = null; }

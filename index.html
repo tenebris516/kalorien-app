@@ -271,6 +271,11 @@
       <p class="muted small">An diesen Tagen steht das Training oben im Bereich Sport:</p>
       <div class="seg" id="stabiDays" role="group" aria-label="Trainingstage"><button type="button" data-d="1">Mo</button><button type="button" data-d="2">Di</button><button type="button" data-d="3">Mi</button><button type="button" data-d="4">Do</button><button type="button" data-d="5">Fr</button><button type="button" data-d="6">Sa</button><button type="button" data-d="0">So</button></div>
       <button type="button" class="btn wide" id="exBtn">Übungen bearbeiten</button>
+      <h2 class="mt">Erinnerung</h2>
+      <p class="muted small">Mitteilung um 19:00 Uhr an deinen Trainingstagen. Auf deinem Server-Teil liegen dafür nur die Push-Adresse dieses Geräts und die Wochentage, keine Gesundheitsdaten.</p>
+      <p class="small" id="remState" role="status"></p>
+      <button type="button" class="btn wide" id="remBtn">Erinnerung einschalten</button>
+      <button type="button" class="btn wide hidden" id="remTest">Test-Mitteilung senden</button>
     </div>
 
     <div class="card">
@@ -625,6 +630,7 @@
 <script src="calib.js"></script>
 <script src="running.js"></script>
 <script src="stabi.js"></script>
+<script src="reminder.js"></script>
 <script src="celebrate.js"></script>
 <script src="app.js"></script>
 </body>
