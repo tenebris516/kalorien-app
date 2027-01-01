@@ -193,3 +193,6 @@ dialog.confirm { width: min(380px, 90vw); }
 .run-t tr.sel td { font-weight: 700; }
 .run-t .pos { color: var(--green); }
 #runBody details { margin: 10px 0; } #runBody summary { color: var(--muted); font-size: 14px; padding: 8px 0; cursor: pointer; }
+#runTypeSeg { margin-top: 8px; }
+.run-t small { display: block; color: var(--muted); font-weight: 400; font-size: 12px; }
+.run-warn { border: 1px solid #e5a94b; border-radius: 14px; padding: 10px 12px; margin: 14px 0 0; font-size: 14px; }
