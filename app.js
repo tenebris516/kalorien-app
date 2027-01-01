@@ -64,7 +64,7 @@
     const out = { v: 1, days: {}, foods: [], goals: { kcal: null, p: null, f: null, c: null }, weights: {}, heightCm: null, goalKg: null,
       profile: { sex: null, birth: null, activity: 1.2, deficit: 500, mode: 'manual' },
     conn: { token: null, garminWeight: true }, sport: { acts: [], daily: {}, sleep: {}, lastSync: null, lastFootbar: null, runFrom: null, runTo: null, runTypes: {} },
-      done: {}, calib: { from: null, adj: [] } };
+      done: {}, calib: { from: null, adj: [] }, stabi: Stabi.clean(null, uid, validDate) };
     if (!d || typeof d !== 'object') return out;
     if (d.days && typeof d.days === 'object') {
       for (const [day, list] of Object.entries(d.days)) {
@@ -100,6 +100,7 @@
       runFrom: validDate(sp.runFrom) ? sp.runFrom : null, runTo: validDate(sp.runTo) ? sp.runTo : null, runTypes: {} };
     // Von Hand gewählte Lauftypen, getrennt von den Garmin-Daten, damit ein Abruf sie nie überschreibt
     if (sp.runTypes && typeof sp.runTypes === 'object') for (const [id, ty] of Object.entries(sp.runTypes).slice(0, 5000)) if (/^g\d{1,16}$/.test(id) && Object.hasOwn(Running.TYPES, ty)) out.sport.runTypes[id] = ty;
+    out.stabi = Stabi.clean(d.stabi, uid, validDate);
     // Abgeschlossene Tage (nur mit Einträgen) und persönliche Anpassung (Verlauf: ab wann wie viele kcal)
     if (d.done && typeof d.done === 'object') for (const day of Object.keys(d.done)) if (d.done[day] === true && out.days[day]) out.done[day] = true;
     const ca = d.calib && typeof d.calib === 'object' ? d.calib : {};
@@ -151,7 +152,7 @@
   function lock(ev, autoFace) {
     if (key && key.raw) key.raw.fill(0); // Datenschlüssel im Speicher überschreiben
     key = null; db = null;
-    ['meals', 'calibAsk', 'openDays', 'calibBody', 'doneSum', 'dayRows', 'actList', 'dayList', 'runCompare', 'runWarn', 'runDist', 'runLong', 'runEff', 'runPace', 'runHr', 'runTable', 'runPick', 'runPickBody'].forEach((id) => $(id).replaceChildren()); // keine Daten im sichtbaren DOM lassen
+    ['meals', 'calibAsk', 'openDays', 'calibBody', 'doneSum', 'dayRows', 'actList', 'dayList', 'runCompare', 'runWarn', 'runDist', 'runLong', 'runEff', 'runPace', 'runHr', 'runTable', 'runPick', 'runPickBody', 'stabiCard', 'stabiWeek', 'stabiLog'].forEach((id) => $(id).replaceChildren()); // keine Daten im sichtbaren DOM lassen
     showLock(autoFace);
   }
   function afterUnlock() {
@@ -1003,7 +1004,7 @@
     $('pAct').value = String(p.activity); $('pDef').value = String(p.deficit);
     $('gKcal').value = s(db.goals.kcal); $('gHeight').value = s(db.heightCm); $('gWeight').value = s(db.goalKg);
     setKcalMode(p.mode);
-    fillConn();
+    fillConn(); fillStabi();
     $('storageInfo').textContent = '';
     if (navigator.storage && navigator.storage.persisted) navigator.storage.persisted().then((x) => { $('storageInfo').textContent = x ? 'Der Browser hat den Speicher als dauerhaft markiert.' : 'Der Browser hat den Speicher nicht als dauerhaft markiert. Bitte regelmäßig ein Backup exportieren.'; }).catch(() => {});
   }
@@ -1179,6 +1180,7 @@
 
   function renderSport() {
     if (!db) return;
+    renderStabi();
     const sp = db.sport, t = today(), mon = mondayOf(t);
     $('syncInfo').textContent = !hasToken() ? 'Zuerst unter Einstellungen → Verbindungen einen Zugangscode einrichten.'
       : sp.lastSync ? `Zuletzt synchronisiert: ${new Date(sp.lastSync).toLocaleString('de-CH', { dateStyle: 'short', timeStyle: 'short' })}` : 'Noch nicht synchronisiert.';
@@ -1534,6 +1536,254 @@
     if (!hasToken() || !confirm('Footbar-Verbindung trennen? Die gespeicherten Sessions in der App bleiben erhalten.')) return;
     const r = await Sync.call('/footbar/disconnect', db.conn.token, 'POST');
     $('connResult').textContent = r.ok ? 'Footbar getrennt.' : 'Footbar: ' + errText(r);
+  });
+
+  // ================= Stabi-Training =================
+  // Eigener Bereich in db.stabi: keine Kalorien, kein Einfluss auf Tagesziel, Garmin-Summen oder Laufstatistik.
+  const fmtSecs = (s) => (s < 60 ? `${Math.round(s)} s` : fmtDur(s));
+  const longDay = (iso) => toD(iso).toLocaleDateString('de-CH', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' });
+  const stabiStatus = (s) => (s.status === 'full' ? 'vollständig' : 'teilweise');
+  const sessions = (n) => (n === 1 ? '1 Einheit' : `${n} Einheiten`);
+  // Der Zwischenstand gilt nur am selben Tag. Ein laufendes Training über Mitternacht bleibt erhalten.
+  function stabiDraft() {
+    const s = db.stabi;
+    if (s.draft && s.draft.date !== today() && !$('stabiDlg').open) { s.draft = null; save(); }
+    return s.draft;
+  }
+  function renderStabi() {
+    if (!db) return;
+    const s = db.stabi, t = today(), due = s.days.includes(toD(t).getDay()), draft = stabiDraft(), last = s.log.filter((x) => x.date === t).pop();
+    const box = $('stabiCard'); box.classList.toggle('compact', !due);
+    const text = draft ? `Angefangen: ${Stabi.count(draft.steps, 'done')} von ${draft.steps.length} Übungen erledigt`
+      : last ? `<span class="stabi-ok">✓ Erledigt</span>${last.status === 'part' ? ' (teilweise)' : ''} · ${esc(longDay(last.date))} · ${esc(fmtSecs(last.secs))}`
+        : s.exercises.length ? (due ? `${s.exercises.length} Übungen` : 'Jederzeit startbar') : 'Noch keine Übungen angelegt (Einstellungen → Stabi-Training).';
+    const label = draft ? 'Fortsetzen' : last ? 'Nochmals starten' : 'Starten';
+    box.innerHTML = `<div><h2>${due ? 'Heute: ' : ''}Stabi-Training</h2><p class="muted">${text}</p></div>
+      <button type="button" class="btn ${due && (draft || !last) ? 'primary' : ''}" id="stabiStart"${draft || s.exercises.length ? '' : ' disabled'}>${label}</button>`;
+    renderStabiLog();
+  }
+  function renderStabiLog() {
+    const mon = mondayOf(today()), ws = Stabi.weeks(db.stabi.log, mondayOf), now = ws.find((w) => w.monday === mon);
+    $('stabiWeek').textContent = `Diese Woche: ${sessions(now ? now.list.length : 0)}`;
+    $('stabiLog').innerHTML = ws.length ? ws.map((w) => (w.monday === mon ? '' : `<h3 class="run-h">${dm(w.monday)}–${dm(addDays(w.monday, 6), true)}: ${sessions(w.list.length)}</h3>`) + w.list.map((x) => {
+      const skip = Stabi.count(x.steps, 'skip');
+      const meta = [fmtSecs(x.secs), x.rounds === 1 ? '1 Durchgang' : `${x.rounds} Durchgänge`, `${Stabi.count(x.steps, 'done')} von ${x.steps.length} erledigt`, skip ? `${skip} übersprungen` : ''].filter(Boolean).join(' · ');
+      return `<div class="pick" data-id="${esc(x.id)}" role="button" tabindex="0"><div><div>${esc(longDay(x.date))} · <span class="${x.status === 'full' ? 'stabi-ok' : 'warn'}">${stabiStatus(x)}</span></div><div class="meta">${esc(meta)}</div>${x.note ? `<div class="meta stabi-note">${esc(x.note)}</div>` : ''}</div><div>›</div></div>`;
+    }).join('')).join('') : '<p class="muted small">Noch keine Einheiten.</p>';
+  }
+
+  // ----- Training -----
+  // Ansichten: 'start' (Durchgänge wählen), 'run' (Übung), 'end' (Abschluss)
+  let stView = 'start', stSince = null, stTimer = null, stEndAt = 0, stRing = false, wake = null;
+  // Bildschirm anlassen. Das iPhone hebt die Sperre auf, sobald die App verlassen wird, darum beim Zurückkommen neu anfordern.
+  async function keepAwake(on) {
+    if (!on) { const w = wake; wake = null; if (w) w.release().catch(() => {}); return; }
+    if (wake && !wake.released) return;
+    let ok = false;
+    try { if (navigator.wakeLock) { const w = await navigator.wakeLock.request('screen'); if ($('stabiDlg').open) { wake = w; ok = true; } else w.release().catch(() => {}); } } catch (e) { /* z. B. Stromsparmodus */ }
+    $('stabiAwake').textContent = ok || !$('stabiDlg').open ? '' : 'Der Bildschirm lässt sich gerade nicht anhalten und kann von selbst ausgehen.';
+  }
+  const stStep = () => db.stabi.draft.steps[db.stabi.draft.pos];
+  const stLeft = () => { const d = db.stabi.draft; return d.left || (d.left = [stStep().amount, stStep().amount]); };
+  // Trainingszeit: läuft nur, solange das Training offen und die App sichtbar ist.
+  function stClock(run) {
+    const d = db && db.stabi.draft, now = Date.now();
+    if (d && stSince != null) d.secs += Math.max(0, now - stSince) / 1000;
+    stSince = run && d ? now : null;
+  }
+  function stPause() {
+    if (stTimer == null) return;
+    clearInterval(stTimer); stTimer = null;
+    if (db && db.stabi.draft && stStep()) { const d = db.stabi.draft; stLeft()[d.side] = Math.max(0, (stEndAt - Date.now()) / 1000); }
+  }
+  // Zwischenstand sichern, auch wenn die App gleich geschlossen wird
+  function stHold(run) { if (!db) { clearInterval(stTimer); stTimer = null; stSince = null; return; } stPause(); stClock(run); if (db.stabi.draft) save(); }
+
+  function openStabi() {
+    if (!db) return;
+    const d = stabiDraft(); if (!d && !db.stabi.exercises.length) return;
+    stView = d ? (d.pos < d.steps.length ? 'run' : 'end') : 'start'; stRing = false;
+    $('stabiDlg').showModal(); stClock(stView !== 'start'); keepAwake(true); renderTraining();
+  }
+  function renderTraining() {
+    const d = db.stabi.draft;
+    ['start', 'run', 'end'].forEach((v) => $('stabi-' + v).classList.toggle('hidden', v !== stView));
+    if (stView === 'start') {
+      $('stabiRounds').querySelectorAll('button').forEach((b) => { const on = Number(b.dataset.n) === db.stabi.rounds; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+      $('stabiPlan').innerHTML = db.stabi.exercises.map((e, i) => `<div class="pick static"><div><div>${i + 1}. ${esc(e.name)}</div><div class="meta">${esc(Stabi.amountText(e))}</div></div></div>`).join('');
+    } else if (stView === 'run') {
+      const s = stStep(), list = d.steps.filter((x) => x.round === s.round), nr = d.steps.slice(0, d.pos + 1).filter((x) => x.round === s.round).length;
+      $('stabiProg').textContent = `Übung ${nr} von ${list.length}, Durchgang ${s.round} von ${d.rounds}`;
+      $('stabiBar').style.width = `${d.pos / d.steps.length * 100}%`;
+      $('stabiName').textContent = s.name; $('stabiAmount').textContent = Stabi.amountText(s); $('stabiHint').textContent = s.hint;
+      $('stabiState').textContent = s.state === 'open' ? '' : `Bisher: ${Stabi.STATES[s.state]}`;
+      $('stabiBack').disabled = d.pos === 0;
+      renderTimer();
+    } else {
+      const c = (st) => Stabi.count(d.steps, st), open = c('open');
+      $('stabiEndTitle').textContent = open ? 'Training vorzeitig abschließen?' : 'Geschafft!';
+      $('stabiEndText').textContent = `${c('done')} von ${d.steps.length} Übungen erledigt, ${c('skip')} übersprungen${open ? `, ${open} noch offen` : ''}. Wird als „${Stabi.statusOf(d.steps) === 'full' ? 'vollständig' : 'teilweise'}“ gespeichert.`;
+      $('stabiNote').value = d.note;
+      $('stabiFinish').disabled = !c('done');
+      $('stabiResume').textContent = d.pos < d.steps.length ? 'Weiter trainieren' : 'Zurück';
+    }
+    $('stabiDlg').scrollTop = 0;
+  }
+  function renderTimer() {
+    const d = db.stabi.draft, s = stStep(), on = s.kind === 'time';
+    $('stabiTimer').classList.toggle('hidden', !on); if (!on) { $('stabiDone').classList.add('primary'); return; }
+    const left = stLeft(), running = stTimer != null, v = running ? Math.max(0, (stEndAt - Date.now()) / 1000) : left[d.side], fin = left.every((x, i) => x <= 0 || (i === 1 && !s.side));
+    $('stabiSides').classList.toggle('hidden', !s.side);
+    $('stabiSides').querySelectorAll('button').forEach((b, i) => { b.classList.toggle('on', i === d.side); b.setAttribute('aria-pressed', i === d.side); b.textContent = (i ? 'Rechts' : 'Links') + (left[i] <= 0 ? ' ✓' : ''); });
+    $('stabiSecs').textContent = String(Math.ceil(v));
+    $('stabiTimeBar').style.width = `${(1 - v / s.amount) * 100}%`;
+    $('stabiTimer').classList.toggle('ring', stRing);
+    $('stabiGo').textContent = running ? 'Pause' : v <= 0 ? 'Nochmals' : v < s.amount ? 'Weiter' : s.side ? `${d.side ? 'Rechts' : 'Links'} starten` : 'Start';
+    $('stabiGo').classList.toggle('primary', !fin); $('stabiDone').classList.toggle('primary', fin);
+    $('stabiTimeMsg').textContent = fin ? 'Zeit ist um.' : stRing && s.side ? `${d.side ? 'Links' : 'Rechts'} fertig. Jetzt Seite wechseln.` : '';
+  }
+  function stTick() {
+    if (!db || !db.stabi.draft) { clearInterval(stTimer); stTimer = null; return; }
+    if (Date.now() < stEndAt) { renderTimer(); return; }
+    const d = db.stabi.draft, s = stStep(), left = stLeft();
+    clearInterval(stTimer); stTimer = null; left[d.side] = 0; stRing = true;
+    if (s.side && left[1 - d.side] > 0) d.side = 1 - d.side;
+    Celebrate.sound('timer'); if (navigator.vibrate) navigator.vibrate([300, 100, 300]);
+    stClock(true); save(); renderTimer();
+  }
+  $('stabiGo').addEventListener('click', () => {
+    if (!db) return;
+    const d = db.stabi.draft;
+    if (stTimer != null) { stHold(true); renderTimer(); return; }
+    Celebrate.sound('unlock'); // Ton beim Tippen freischalten, damit das Signal am Ende erlaubt ist
+    stRing = false; const left = stLeft(); if (left[d.side] <= 0) left[d.side] = stStep().amount;
+    stEndAt = Date.now() + left[d.side] * 1000; stTimer = setInterval(stTick, 100); renderTimer();
+  });
+  $('stabiSides').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-s]'); if (!b || !db) return;
+    stHold(true); stRing = false; db.stabi.draft.side = b.dataset.s === '1' ? 1 : 0; renderTimer(); save();
+  });
+  function stMove(state) {
+    if (!db || !db.stabi.draft) return;
+    const d = db.stabi.draft; stPause(); stClock(true); stRing = false;
+    if (state) { stStep().state = state; Stabi.goTo(d, d.pos + 1); } else Stabi.goTo(d, d.pos - 1);
+    stView = d.pos < d.steps.length ? 'run' : 'end';
+    save(); renderTraining();
+  }
+  $('stabiDone').addEventListener('click', () => stMove('done'));
+  $('stabiSkip').addEventListener('click', () => stMove('skip'));
+  $('stabiBack').addEventListener('click', () => stMove(null));
+  $('stabiEarly').addEventListener('click', () => { stHold(true); stView = 'end'; renderTraining(); });
+  $('stabiResume').addEventListener('click', () => { const d = db.stabi.draft; if (d.pos >= d.steps.length) { stMove(null); return; } stView = 'run'; renderTraining(); });
+  $('stabiNote').addEventListener('input', () => { if (db && db.stabi.draft) db.stabi.draft.note = $('stabiNote').value; });
+  $('stabiNote').addEventListener('change', () => { if (db && db.stabi.draft) save(); });
+  $('stabiRounds').addEventListener('click', (e) => { const b = e.target.closest('button[data-n]'); if (!b || !db) return; db.stabi.rounds = Number(b.dataset.n); save(); renderTraining(); });
+  $('stabiBegin').addEventListener('click', () => {
+    if (!db || db.stabi.draft) return;
+    db.stabi.draft = Stabi.newDraft(db.stabi.exercises, db.stabi.rounds, today());
+    stView = 'run'; stClock(true); save(); renderTraining();
+  });
+  $('stabiFinish').addEventListener('click', () => {
+    if (!db || !db.stabi.draft) return;
+    stClock(false);
+    const s = Stabi.toSession(db.stabi.draft, uid());
+    db.stabi.log.push(s); db.stabi.draft = null; save();
+    Celebrate.sound('great'); $('stabiDlg').close(); toast(`Gespeichert: ${stabiStatus(s)}, ${fmtSecs(s.secs)}`);
+  });
+  $('stabiDrop').addEventListener('click', () => confirmDelete('Das angefangene Training wird verworfen und nicht im Verlauf gespeichert.', () => {
+    if (!db) return;
+    stPause(); stClock(false); db.stabi.draft = null; save(); $('stabiDlg').close(); toast('Training verworfen');
+  }, 'Verwerfen'));
+  $('stabiClose').addEventListener('click', () => $('stabiDlg').close());
+  // Gilt für jedes Schließen, auch durch die automatische Sperre
+  $('stabiDlg').addEventListener('close', () => { stHold(false); keepAwake(false); ['stabiPlan', 'stabiName', 'stabiHint', 'stabiEndText'].forEach((id) => $(id).replaceChildren()); $('stabiNote').value = ''; if (db) renderStabi(); });
+  document.addEventListener('visibilitychange', () => {
+    if (!db) return;
+    if (!$('stabiDlg').open) { if (!document.hidden) renderStabi(); return; }
+    if (document.hidden) { stHold(false); return; }
+    if (stView !== 'start') stClock(true);
+    keepAwake(true); if (stView === 'run') renderTimer();
+  });
+  window.addEventListener('pagehide', () => { if (db && $('stabiDlg').open) stHold(false); });
+  $('stabiCard').addEventListener('click', (e) => { if (e.target.closest('#stabiStart')) openStabi(); });
+
+  // ----- Verlauf bearbeiten -----
+  let slEdit = null; // Kopie der Einheit, erst beim Speichern übernommen
+  function renderSlSteps() {
+    $('slSteps').innerHTML = slEdit.steps.map((s, i) => `<label>${slEdit.rounds > 1 ? `Durchgang ${s.round}: ` : ''}${esc(s.name)}<select data-i="${i}">${Object.entries(Stabi.STATES).map(([k, n]) => `<option value="${k}"${k === s.state ? ' selected' : ''}>${n}</option>`).join('')}</select></label>`).join('');
+    renderSlStatus();
+  }
+  const renderSlStatus = () => { $('slStatus').textContent = `Status: ${Stabi.statusOf(slEdit.steps) === 'full' ? 'vollständig' : 'teilweise'} (ergibt sich aus den Übungen)`; };
+  function openStabiLog(id) {
+    const s = db.stabi.log.find((x) => x.id === id); if (!s) return;
+    slEdit = JSON.parse(JSON.stringify(s));
+    $('slDate').value = s.date; $('slDate').max = today(); $('slMin').value = String(r1(s.secs / 60)); $('slRounds').value = String(s.rounds); $('slNote').value = s.note; $('slErr').textContent = '';
+    renderSlSteps(); $('stabiLogDlg').showModal();
+  }
+  $('stabiLog').addEventListener('click', (e) => { const r = e.target.closest('.pick[data-id]'); if (r && db) openStabiLog(r.dataset.id); });
+  $('stabiLog').addEventListener('keydown', (e) => { const r = e.target.closest('.pick[data-id]'); if (r && db && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openStabiLog(r.dataset.id); } });
+  $('slSteps').addEventListener('change', (e) => { const i = Number(e.target.dataset.i); if (slEdit && slEdit.steps[i]) { slEdit.steps[i].state = e.target.value; renderSlStatus(); } });
+  $('slRounds').addEventListener('change', () => { slEdit.rounds = Number($('slRounds').value); slEdit.steps = Stabi.withRounds(slEdit.steps, slEdit.rounds); renderSlSteps(); });
+  $('slCancel').addEventListener('click', () => $('stabiLogDlg').close());
+  $('stabiLogDlg').addEventListener('close', () => { slEdit = null; $('slSteps').replaceChildren(); $('slNote').value = ''; });
+  $('slForm').addEventListener('submit', (e) => {
+    e.preventDefault(); if (!db || !slEdit) return;
+    const min = numOrNull($('slMin').value), date = $('slDate').value, old = db.stabi.log.find((x) => x.id === slEdit.id); if (!old) return;
+    if (!validDate(date) || date > today()) { $('slErr').textContent = 'Bitte ein gültiges Datum bis heute wählen.'; return; }
+    if (min == null || Number.isNaN(min) || min > 1440) { $('slErr').textContent = 'Dauer bitte in Minuten (0 bis 1440).'; return; }
+    // Sekunden nur ändern, wenn die angezeigten Minuten geändert wurden
+    const secs = min === r1(old.secs / 60) ? old.secs : Math.round(min * 60);
+    Object.assign(old, { date, secs, rounds: slEdit.rounds, steps: slEdit.steps, status: Stabi.statusOf(slEdit.steps), note: $('slNote').value.trim() });
+    save(); $('stabiLogDlg').close(); renderStabi(); toast('Gespeichert');
+  });
+  $('slDelete').addEventListener('click', () => {
+    if (!slEdit) return; const id = slEdit.id;
+    confirmDelete(`Die Stabi-Einheit vom ${longDay(slEdit.date)} wird gelöscht.`, () => { if (!db) return; db.stabi.log = db.stabi.log.filter((x) => x.id !== id); save(); $('stabiLogDlg').close(); renderStabi(); toast('Gelöscht'); });
+  });
+
+  // ----- Einstellungen: Trainingstage und Übungen -----
+  function fillStabi() { $('stabiDays').querySelectorAll('button').forEach((b) => { const on = db.stabi.days.includes(Number(b.dataset.d)); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); }
+  $('stabiDays').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-d]'); if (!b || !db) return;
+    const d = Number(b.dataset.d), s = db.stabi; s.days = s.days.includes(d) ? s.days.filter((x) => x !== d) : [...s.days, d];
+    save(); fillStabi();
+  });
+  function renderExList() {
+    const list = db.stabi.exercises;
+    $('exList').innerHTML = list.length ? list.map((x, i) => `<div class="pick ex" data-id="${esc(x.id)}"><div class="ex-t"><div>${i + 1}. ${esc(x.name)}</div><div class="meta">${esc(Stabi.amountText(x))}${x.hint ? ' · ' + esc(x.hint) : ''}</div></div><button type="button" class="trash" data-mv="-1" aria-label="${esc(x.name)} nach oben"${i ? '' : ' disabled'}>↑</button><button type="button" class="trash" data-mv="1" aria-label="${esc(x.name)} nach unten"${i < list.length - 1 ? '' : ' disabled'}>↓</button></div>`).join('') : '<p class="muted small">Keine Übungen.</p>';
+  }
+  function exForm(x) {
+    $('exId').value = x ? x.id : ''; $('exName').value = x ? x.name : ''; $('exKind').value = x ? x.kind : 'time'; $('exAmount').value = x ? x.amount : '';
+    $('exSide').checked = !!x && x.side; $('exHint').value = x ? x.hint : ''; $('exErr').textContent = ''; $('exDelete').classList.toggle('hidden', !x);
+    $('exSave').textContent = x ? 'Speichern' : 'Hinzufügen';
+    exLabel();
+  }
+  const exLabel = () => { $('exAmountLbl').textContent = $('exKind').value === 'time' ? 'Sekunden' : 'Wiederholungen'; };
+  $('exKind').addEventListener('change', exLabel);
+  $('exBtn').addEventListener('click', () => { exForm(); renderExList(); $('exDlg').showModal(); });
+  $('exClose').addEventListener('click', () => $('exDlg').close());
+  $('exDlg').addEventListener('close', () => $('exList').replaceChildren());
+  $('exNew').addEventListener('click', () => exForm());
+  $('exList').addEventListener('click', (e) => {
+    const r = e.target.closest('.pick[data-id]'); if (!r || !db) return;
+    const list = db.stabi.exercises, i = list.findIndex((x) => x.id === r.dataset.id), m = e.target.closest('[data-mv]'); if (i < 0) return;
+    if (!m) { exForm(list[i]); $('exDlg').querySelector('.dlg').scrollTop = 0; return; }
+    const j = i + Number(m.dataset.mv); if (!list[j]) return;
+    [list[i], list[j]] = [list[j], list[i]]; save(); renderExList();
+  });
+  $('exForm').addEventListener('submit', (e) => {
+    e.preventDefault(); if (!db) return;
+    const amount = numOrNull($('exAmount').value), list = db.stabi.exercises, i = list.findIndex((x) => x.id === $('exId').value);
+    if (!$('exName').value.trim()) { $('exErr').textContent = 'Bitte einen Namen eingeben.'; return; }
+    if (!Number.isInteger(amount) || amount < 1 || amount > Stabi.MAX_AMOUNT) { $('exErr').textContent = `Bitte eine ganze Zahl von 1 bis ${Stabi.MAX_AMOUNT} eingeben.`; return; }
+    if (i < 0 && list.length >= Stabi.MAX_EX) { $('exErr').textContent = `Höchstens ${Stabi.MAX_EX} Übungen.`; return; }
+    const x = Stabi.cleanExercise({ id: i < 0 ? uid() : list[i].id, name: $('exName').value, kind: $('exKind').value, amount, side: $('exSide').checked, hint: $('exHint').value }, uid);
+    if (i < 0) list.push(x); else list[i] = x;
+    save(); exForm(); renderExList();
+  });
+  $('exDelete').addEventListener('click', () => {
+    const x = db.stabi.exercises.find((y) => y.id === $('exId').value); if (!x) return;
+    confirmDelete(`„${x.name}“ wird aus dem Programm gelöscht. Der Verlauf bleibt erhalten.`, () => { if (!db) return; db.stabi.exercises = db.stabi.exercises.filter((y) => y.id !== x.id); save(); exForm(); renderExList(); });
   });
 
   // ================= Start =================

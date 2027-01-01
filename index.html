@@ -166,6 +166,7 @@
   <!-- Sport -->
   <section class="page hidden" id="pageSport">
     <header class="top title"><h1>Sport</h1></header>
+    <div class="card stabi-card" id="stabiCard"></div>
     <div class="card">
       <button class="btn primary wide" id="syncBtn">Synchronisieren</button>
       <p class="muted small" id="syncInfo"></p>
@@ -209,6 +210,11 @@
       <label>Lauftyp<select id="runType"></select></label>
       <button type="button" class="btn wide" id="runNextBtn"></button>
       <div id="runPickBody" aria-live="polite"></div>
+    </div>
+    <div class="card">
+      <h2>Stabi-Verlauf</h2>
+      <p id="stabiWeek"></p>
+      <div class="list tall" id="stabiLog"></div>
     </div>
     <div class="card">
       <h2>Aktivitäten</h2>
@@ -258,6 +264,13 @@
       <h2>Meine Lebensmittel</h2>
       <p class="muted small">Werte pro 100 g / 100 ml / Stück / Portion speichern, danach nur noch die Menge eingeben.</p>
       <button class="btn wide" id="foodsBtn">Lebensmittel verwalten</button>
+    </div>
+
+    <div class="card">
+      <h2>Stabi-Training</h2>
+      <p class="muted small">An diesen Tagen steht das Training oben im Bereich Sport:</p>
+      <div class="seg" id="stabiDays" role="group" aria-label="Trainingstage"><button type="button" data-d="1">Mo</button><button type="button" data-d="2">Di</button><button type="button" data-d="3">Mi</button><button type="button" data-d="4">Do</button><button type="button" data-d="5">Fr</button><button type="button" data-d="6">Sa</button><button type="button" data-d="0">So</button></div>
+      <button type="button" class="btn wide" id="exBtn">Übungen bearbeiten</button>
     </div>
 
     <div class="card">
@@ -425,6 +438,93 @@
   </form>
 </dialog>
 
+<!-- Stabi-Training -->
+<dialog id="stabiDlg" class="stabi" aria-label="Stabi-Training">
+  <div class="stabi-in">
+    <header class="top"><h3>Stabi-Training</h3><button type="button" class="round" id="stabiClose" aria-label="Schließen, Zwischenstand bleibt erhalten">×</button></header>
+    <p class="warn small" id="stabiAwake" role="status"></p>
+    <section id="stabi-start">
+      <p>Durchgänge</p>
+      <div class="seg" id="stabiRounds" role="group" aria-label="Anzahl Durchgänge"><button type="button" data-n="1">1</button><button type="button" data-n="2">2</button><button type="button" data-n="3">3</button></div>
+      <button type="button" class="btn primary wide big" id="stabiBegin">Training starten</button>
+      <div id="stabiPlan"></div>
+    </section>
+    <section id="stabi-run" class="hidden">
+      <p class="center muted" id="stabiProg" aria-live="polite"></p>
+      <div class="track"><i class="c" id="stabiBar"></i></div>
+      <h1 id="stabiName"></h1>
+      <p class="center stabi-amount" id="stabiAmount"></p>
+      <p class="center" id="stabiHint"></p>
+      <p class="center muted small" id="stabiState"></p>
+      <div id="stabiTimer">
+        <div class="seg" id="stabiSides" role="group" aria-label="Seite"><button type="button" data-s="0">Links</button><button type="button" data-s="1">Rechts</button></div>
+        <div class="stabi-secs" id="stabiSecs" role="timer"></div>
+        <div class="track"><i class="c" id="stabiTimeBar"></i></div>
+        <p class="center stabi-ok" id="stabiTimeMsg" role="status"></p>
+        <button type="button" class="btn wide big" id="stabiGo">Start</button>
+      </div>
+      <button type="button" class="btn primary wide big" id="stabiDone">Erledigt</button>
+      <div class="actions"><button type="button" class="btn big" id="stabiBack">Zurück</button><button type="button" class="btn big" id="stabiSkip">Überspringen</button></div>
+      <button type="button" class="btn wide stabi-early" id="stabiEarly">Training abschließen</button>
+    </section>
+    <section id="stabi-end" class="hidden">
+      <h1 id="stabiEndTitle"></h1>
+      <p class="center" id="stabiEndText"></p>
+      <label>Notiz (optional)<textarea id="stabiNote" rows="3" maxlength="1000"></textarea></label>
+      <button type="button" class="btn primary wide big" id="stabiFinish">Training abschließen</button>
+      <button type="button" class="btn wide big" id="stabiResume">Zurück</button>
+      <button type="button" class="btn wide danger" id="stabiDrop">Training verwerfen</button>
+    </section>
+  </div>
+</dialog>
+
+<!-- Stabi-Einheit bearbeiten -->
+<dialog id="stabiLogDlg">
+  <form class="dlg" id="slForm">
+    <h3>Stabi-Einheit bearbeiten</h3>
+    <div class="grid2">
+      <label>Datum<input type="date" id="slDate" required></label>
+      <label>Dauer (Minuten)<input id="slMin" inputmode="decimal"></label>
+    </div>
+    <label>Durchgänge<select id="slRounds"><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label>
+    <label>Notiz<textarea id="slNote" rows="2" maxlength="1000"></textarea></label>
+    <p class="small" id="slStatus" role="status"></p>
+    <p class="err" id="slErr" role="alert"></p>
+    <div class="actions">
+      <button type="button" class="btn danger" id="slDelete">Löschen</button>
+      <button type="button" class="btn" id="slCancel">Abbrechen</button>
+      <button type="submit" class="btn primary">Speichern</button>
+    </div>
+    <div id="slSteps"></div>
+  </form>
+</dialog>
+
+<!-- Stabi-Übungen -->
+<dialog id="exDlg">
+  <div class="dlg">
+    <h3>Stabi-Übungen</h3>
+    <form id="exForm">
+      <input type="hidden" id="exId">
+      <label>Name<input id="exName" autocomplete="off" maxlength="100"></label>
+      <div class="grid2">
+        <label>Art<select id="exKind"><option value="time">Zeit</option><option value="reps">Wiederholungen</option></select></label>
+        <label><span id="exAmountLbl">Sekunden</span><input id="exAmount" inputmode="numeric" maxlength="3"></label>
+      </div>
+      <label class="check"><input type="checkbox" id="exSide"> pro Seite (links und rechts)</label>
+      <label>Hinweis<input id="exHint" autocomplete="off" maxlength="300"></label>
+      <p class="err" id="exErr" role="alert"></p>
+      <div class="actions">
+        <button type="button" class="btn danger hidden" id="exDelete">Löschen</button>
+        <button type="button" class="btn" id="exNew">Neu</button>
+        <button type="submit" class="btn primary" id="exSave">Hinzufügen</button>
+      </div>
+    </form>
+    <p class="muted small">Übung antippen zum Bearbeiten, mit den Pfeilen sortieren. Änderungen gelten ab dem nächsten Training.</p>
+    <div id="exList"></div>
+    <div class="actions"><button type="button" class="btn" id="exClose">Schließen</button></div>
+  </div>
+</dialog>
+
 <!-- Sicherheitsabfrage Löschen -->
 <dialog id="dayDlg" class="confirm day">
   <canvas id="confetti" aria-hidden="true"></canvas>
@@ -524,6 +624,7 @@
 <script src="sync.js"></script>
 <script src="calib.js"></script>
 <script src="running.js"></script>
+<script src="stabi.js"></script>
 <script src="celebrate.js"></script>
 <script src="app.js"></script>
 </body>
