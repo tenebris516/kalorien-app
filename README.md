@@ -5,6 +5,7 @@ Private Web App (PWA) fürs iPhone: Kalorien- und Makro-Tracker plus Gewicht/BMI
 - Tagebuch: Kalorienring, Mahlzeiten mit kcal, Protein, Fett, Kohlenhydraten, Vortag kopieren, Gewicht des Tages
 - Ergebnisse: Kalorien pro Woche/Monat/Jahr, Makro-Verteilung, Gewicht und BMI mit Wochen- und Monatsmitteln
 - Sport: Garmin und Footbar, Lauf-Dashboard (`running.js`): Distanz, längster Lauf, Tempo, Ø Puls und Meter pro Herzschlag pro Woche/Monat, Lauftyp (locker, lang, Tempo) von Hand, Vergleich einer Einheit mit den letzten 3 Läufen ähnlicher Distanz (± 1 km) und gleichen Typs, Hinweis ab 20 % über dem Wochenschnitt der letzten 4 Wochen
+- Stabi-Training (`stabi.js`) im Bereich Sport: Programm an festen Tagen, Ablauf Übung für Übung mit Countdown, Zwischenstand am selben Tag, Verlauf pro Woche. Ohne Kalorien und getrennt von Garmin und Laufstatistik.
 - Eigene Lebensmittel (pro 100 g / 100 ml / Stück / Portion) und Verlauf
 - Offline nutzbar
 - Persönliche Anpassung (`calib.js`): vergleicht über 28 Tage gegessene kcal und Gewichtstrend mit dem berechneten Verbrauch und schlägt ab 10 % Abweichung eine Korrektur vor

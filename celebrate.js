@@ -6,6 +6,7 @@
   const TUNES = {
     great: [[523.25, 0, 0.14], [659.25, 0.12, 0.14], [783.99, 0.24, 0.14], [1046.5, 0.36, 0.45]],
     ok: [[659.25, 0, 0.14], [783.99, 0.13, 0.3]],
+    timer: [[880, 0, 0.18], [880, 0.28, 0.18], [1174.66, 0.56, 0.5]],
     low: [[440, 0, 0.2], [523.25, 0.2, 0.4]],
   };
   // Muss direkt aus einem Tippen aufgerufen werden, sonst blockiert der Browser den Ton.
