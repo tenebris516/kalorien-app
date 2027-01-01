@@ -63,7 +63,7 @@
   function sanitize(d) {
     const out = { v: 1, days: {}, foods: [], goals: { kcal: null, p: null, f: null, c: null }, weights: {}, heightCm: null, goalKg: null,
       profile: { sex: null, birth: null, activity: 1.2, deficit: 500, mode: 'manual' },
-    conn: { token: null, garminWeight: true }, sport: { acts: [], daily: {}, sleep: {}, lastSync: null, lastFootbar: null, runFrom: null, runTo: null },
+    conn: { token: null, garminWeight: true }, sport: { acts: [], daily: {}, sleep: {}, lastSync: null, lastFootbar: null, runFrom: null, runTo: null, runTypes: {} },
       done: {}, calib: { from: null, adj: [] } };
     if (!d || typeof d !== 'object') return out;
     if (d.days && typeof d.days === 'object') {
@@ -97,7 +97,9 @@
       lastSync: typeof sp.lastSync === 'string' && !isNaN(Date.parse(sp.lastSync)) ? sp.lastSync.slice(0, 30) : null,
       lastFootbar: typeof sp.lastFootbar === 'string' && !isNaN(Date.parse(sp.lastFootbar)) ? sp.lastFootbar.slice(0, 30) : null,
       // Zeitraum, für den Garmin-Aktivitäten lückenlos geladen sind
-      runFrom: validDate(sp.runFrom) ? sp.runFrom : null, runTo: validDate(sp.runTo) ? sp.runTo : null };
+      runFrom: validDate(sp.runFrom) ? sp.runFrom : null, runTo: validDate(sp.runTo) ? sp.runTo : null, runTypes: {} };
+    // Von Hand gewählte Lauftypen, getrennt von den Garmin-Daten, damit ein Abruf sie nie überschreibt
+    if (sp.runTypes && typeof sp.runTypes === 'object') for (const [id, ty] of Object.entries(sp.runTypes).slice(0, 5000)) if (/^g\d{1,16}$/.test(id) && Object.hasOwn(Running.TYPES, ty)) out.sport.runTypes[id] = ty;
     // Abgeschlossene Tage (nur mit Einträgen) und persönliche Anpassung (Verlauf: ab wann wie viele kcal)
     if (d.done && typeof d.done === 'object') for (const day of Object.keys(d.done)) if (d.done[day] === true && out.days[day]) out.done[day] = true;
     const ca = d.calib && typeof d.calib === 'object' ? d.calib : {};
@@ -149,7 +151,7 @@
   function lock(ev, autoFace) {
     if (key && key.raw) key.raw.fill(0); // Datenschlüssel im Speicher überschreiben
     key = null; db = null;
-    ['meals', 'calibAsk', 'openDays', 'calibBody', 'doneSum', 'dayRows', 'actList', 'dayList', 'runCompare', 'runDist', 'runPace', 'runHr', 'runTable', 'runPick', 'runPickBody'].forEach((id) => $(id).replaceChildren()); // keine Daten im sichtbaren DOM lassen
+    ['meals', 'calibAsk', 'openDays', 'calibBody', 'doneSum', 'dayRows', 'actList', 'dayList', 'runCompare', 'runWarn', 'runDist', 'runLong', 'runEff', 'runPace', 'runHr', 'runTable', 'runPick', 'runPickBody'].forEach((id) => $(id).replaceChildren()); // keine Daten im sichtbaren DOM lassen
     showLock(autoFace);
   }
   function afterUnlock() {
@@ -1209,7 +1211,7 @@
   }
 
   // ----- Lauf-Dashboard -----
-  let runRange = 'week', runSel = null, runPickId = null;
+  let runRange = 'week', runFilter = '', runSel = null, runPickId = null;
   const RUN_COL = '#4a6cf7', RUN_COL_SEL = '#f2f2f4';
   const dm = (iso, y) => toD(iso).toLocaleDateString('de-CH', { day: '2-digit', month: '2-digit', ...(y ? { year: '2-digit' } : {}) });
   const km1 = (m) => fmt1(m / 1000);
@@ -1235,6 +1237,9 @@
     return d === 0 ? 'gleich' : `<span class="${d < 0 ? 'pos' : ''}">${Math.abs(d)} s ${d < 0 ? 'schneller' : 'langsamer'}</span>`;
   }
   const hrDiff = (now, before) => (now == null || before == null ? '–' : `${delta(Math.round(now) - Math.round(before), fmt0)} bpm`);
+  const runTypeOf = (r) => db.sport.runTypes[r.id] || null;
+  const mpbText = (v) => (v == null ? '–' : v.toLocaleString('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  const mpbDiff = (now, before) => (now == null || before == null ? '–' : delta(Math.round(now * 100) - Math.round(before * 100), (v) => mpbText(v / 100)));
   const hrText = (v) => (v == null ? '–' : fmt0(v));
 
   function runChart(id, bs, sel, valueOf, fmtFn, kind) {
@@ -1263,15 +1268,31 @@
     };
   }
 
+  // Hinweis zum Wochenumfang: immer über alle Läufe, unabhängig vom Lauftyp-Filter.
+  function renderRunLoad(all) {
+    const t = today(), w = Running.weekLoad(all, (n) => addDays(mondayOf(t), -7 * n)), box = $('runWarn');
+    box.className = w.warn ? 'run-warn' : 'muted small';
+    if (!all.length) box.textContent = '';
+    else if (!db.sport.runFrom || db.sport.runFrom > w.from) box.textContent = 'Wochenumfang: Für den Vergleich fehlen noch Läufe der letzten 4 Wochen.';
+    else if (w.pct == null) box.textContent = `Diese Woche ${km1(w.dist)} km. In den 4 Wochen davor gibt es keinen Lauf zum Vergleichen.`;
+    else {
+      const diff = `${fmt0(Math.abs(w.pct))} % ${w.pct >= 0 ? 'über' : 'unter'} dem Wochenschnitt der 4 Wochen davor (${km1(w.avg)} km)`;
+      box.textContent = w.warn ? `⚠️ Diese Woche ${km1(w.dist)} km, das sind ${diff}. Hinweis ab mehr als ${Running.WARN_PCT} %.` : `Diese Woche ${km1(w.dist)} km, bisher ${diff}.`;
+    }
+  }
+
   function renderRuns() {
-    const runs = Running.runsOf(db.sport.acts), bs = runBuckets(), t = today();
+    const all = Running.runsOf(db.sport.acts), runs = runFilter ? all.filter((r) => runTypeOf(r) === runFilter) : all, bs = runBuckets(), t = today();
+    renderRunLoad(all);
+    const open = runFilter ? all.filter((r) => r.date >= bs[0].a && !runTypeOf(r)).length : 0;
     for (const b of bs) b.s = Running.summary(runs.filter((r) => r.date >= b.a && r.date <= b.b));
     const filled = bs.map((b, i) => i).filter((i) => bs[i].s);
     $('runBody').classList.toggle('hidden', !filled.length);
     $('runMoreBtn').classList.toggle('hidden', !hasToken());
     const from = db.sport.runFrom;
-    $('runInfo').textContent = (filled.length ? '' : runs.length ? 'Keine Läufe in diesem Zeitraum. ' : 'Noch keine Läufe mit Distanz und Zeit von Garmin. ')
+    $('runInfo').textContent = (filled.length ? '' : all.length ? `Keine Läufe${runFilter ? ` vom Typ „${Running.TYPES[runFilter]}“` : ''} in diesem Zeitraum. ` : 'Noch keine Läufe mit Distanz und Zeit von Garmin. ')
       + (from ? `Garmin-Läufe geladen ab ${toD(from).toLocaleDateString('de-CH')}.` : 'Ältere Läufe werden beim nächsten Synchronisieren geladen.');
+    if (open) $('runInfo').textContent += ` ${open === 1 ? '1 Lauf' : `${open} Läufe`} in diesem Zeitraum ohne Lauftyp, hier nicht enthalten.`;
     if (filled.length) {
       let sel = filled.find((i) => bs[i].a === runSel); if (sel == null) sel = filled[filled.length - 1];
       const prev = filled.filter((i) => i < sel).pop(), A = bs[sel], P = prev == null ? null : bs[prev];
@@ -1280,15 +1301,19 @@
       $('runCompare').innerHTML = `<table class="run-t"><tr><th></th><th>${esc(A.name)}${running ? ' (läuft)' : ''}</th><th>${P ? esc(P.name) : 'davor'}</th><th>Unterschied</th></tr>
         ${row('Läufe', A.s.n, P ? P.s.n : '–', P ? delta(A.s.n - P.s.n, fmt0) : '–')}
         ${row('Distanz', `${km1(A.s.dist)} km`, P ? `${km1(P.s.dist)} km` : '–', P ? `${delta(r1(A.s.dist / 1000) - r1(P.s.dist / 1000), fmt1)} km` : '–')}
+        ${row('Längster', `${km1(A.s.longest)} km`, P ? `${km1(P.s.longest)} km` : '–', P ? `${delta(r1(A.s.longest / 1000) - r1(P.s.longest / 1000), fmt1)} km` : '–')}
+        ${row('m/Schlag', mpbText(A.s.mpb), P ? mpbText(P.s.mpb) : '–', P ? mpbDiff(A.s.mpb, P.s.mpb) : '–')}
         ${row('Tempo', Running.fmtPace(A.s.pace), P ? Running.fmtPace(P.s.pace) : '–', P ? paceDiff(A.s.pace, P.s.pace) : '–')}
         ${row('Ø Puls', hrText(A.s.hr), P ? hrText(P.s.hr) : '–', P ? hrDiff(A.s.hr, P.s.hr) : '–')}</table>`;
       runChart('runDist', bs, sel, (s) => s.dist / 1000, fmt0, 'bar');
+      runChart('runLong', bs, sel, (s) => s.longest / 1000, fmt0, 'bar');
+      runChart('runEff', bs, sel, (s) => (s.mpb == null ? null : s.mpb * 100), (v) => mpbText(v / 100), 'line');
       runChart('runPace', bs, sel, (s) => s.pace, Running.fmtPace, 'pace');
       runChart('runHr', bs, sel, (s) => s.hr, fmt0, 'line');
-      $('runTable').innerHTML = `<table class="run-t"><tr><th>Zeitraum</th><th>Läufe</th><th>km</th><th>min/km</th><th>Ø Puls</th></tr>${filled.slice().reverse().map((i) => { const { name, s } = bs[i];
-        return `<tr><td>${esc(name)}</td><td>${s.n}</td><td>${km1(s.dist)}</td><td>${Running.fmtPace(s.pace)}</td><td>${hrText(s.hr)}</td></tr>`; }).join('')}</table>`;
+      $('runTable').innerHTML = `<table class="run-t"><tr><th>Zeitraum</th><th>km</th><th>längster</th><th>min/km</th><th>Puls</th><th>m/Schlag</th></tr>${filled.slice().reverse().map((i) => { const { name, s } = bs[i];
+        return `<tr><td>${esc(name)}<small>${s.n === 1 ? '1 Lauf' : `${s.n} Läufe`}</small></td><td>${km1(s.dist)}</td><td>${km1(s.longest)}</td><td>${Running.fmtPace(s.pace)}</td><td>${hrText(s.hr)}</td><td>${mpbText(s.mpb)}</td></tr>`; }).join('')}</table>`;
     }
-    renderRunPick(runs);
+    renderRunPick(all);
   }
 
   function renderRunPick(runs) {
@@ -1296,18 +1321,43 @@
     const run = runs.find((r) => r.id === runPickId) || runs[0], sel = $('runPick');
     sel.replaceChildren(...runs.map((r) => { const o = document.createElement('option'); o.value = r.id; o.textContent = `${dm(r.date, true)} · ${km1(r.dist)} km · ${r.name || 'Laufen'}`; return o; }));
     sel.value = run.id;
-    const prev = Running.similarBefore(runs, run), one = Running.summary([run]), avg = Running.summary(prev);
-    const row = (r, cls) => { const s = Running.summary([r]); return `<tr class="${cls}"><td>${dm(r.date, true)}</td><td>${km1(r.dist)}</td><td>${fmtDur(r.dur)}</td><td>${Running.fmtPace(s.pace)}</td><td>${hrText(s.hr)}</td></tr>`; };
-    $('runPickBody').innerHTML = `<table class="run-t"><tr><th>Datum</th><th>km</th><th>Zeit</th><th>min/km</th><th>Ø Puls</th></tr>${row(run, 'sel')}${prev.map((r) => row(r, '')).join('')}</table>`
-      + (avg ? `<p>Gegenüber ${prev.length === 1 ? 'der vorherigen ähnlichen Einheit' : `dem Schnitt der letzten ${prev.length} ähnlichen Einheiten`}: Tempo <b>${paceDiff(one.pace, avg.pace)}</b>${one.hr != null && avg.hr != null ? `, Puls <b>${hrDiff(one.hr, avg.hr)}</b>` : ''}.</p>`
-        : '<p>Davor gibt es keinen geladenen Lauf mit ähnlicher Distanz.</p>')
-      + '<p class="muted small">Ähnlich = Distanz höchstens 1 km kürzer oder länger, höchstens 3 Einheiten vor dem gewählten Lauf. Strecke, Höhenmeter und Wetter sind nicht berücksichtigt.</p>';
+    const ty = runTypeOf(run), ts = $('runType');
+    ts.replaceChildren(...[['', 'nicht festgelegt'], ...Object.entries(Running.TYPES)].map(([v, n]) => { const o = document.createElement('option'); o.value = v; o.textContent = n; return o; }));
+    ts.value = ty || '';
+    const open = runs.filter((r) => !runTypeOf(r) && r.id !== run.id).length;
+    $('runNextBtn').classList.toggle('hidden', !open);
+    $('runNextBtn').textContent = `Nächster Lauf ohne Typ (${open})`;
+    const prev = Running.similarBefore(runs, run, runTypeOf), one = Running.summary([run]), avg = Running.summary(prev);
+    const row = (r, cls) => { const s = Running.summary([r]); return `<tr class="${cls}"><td>${dm(r.date, true)}<small>${fmtDur(r.dur)}${runTypeOf(r) ? ` · ${Running.TYPES[runTypeOf(r)]}` : ''}</small></td><td>${km1(r.dist)}</td><td>${Running.fmtPace(s.pace)}</td><td>${hrText(s.hr)}</td><td>${mpbText(s.mpb)}</td></tr>`; };
+    $('runPickBody').innerHTML = `<table class="run-t"><tr><th>Datum</th><th>km</th><th>min/km</th><th>Puls</th><th>m/Schlag</th></tr>${row(run, 'sel')}${prev.map((r) => row(r, '')).join('')}</table>`
+      + (avg ? `<p>Gegenüber ${prev.length === 1 ? 'der vorherigen ähnlichen Einheit' : `dem Schnitt der letzten ${prev.length} ähnlichen Einheiten`}: Tempo <b>${paceDiff(one.pace, avg.pace)}</b>${one.hr != null && avg.hr != null ? `, Puls <b>${hrDiff(one.hr, avg.hr)}</b>, Meter pro Herzschlag <b>${mpbDiff(one.mpb, avg.mpb)}</b>` : ''}.</p>`
+        : `<p>Davor gibt es keinen geladenen Lauf mit ähnlicher Distanz${ty ? ` vom Typ „${Running.TYPES[ty]}“` : ''}.</p>`)
+      + `<p class="muted small">${ty ? 'Verglichen wird nur mit Läufen vom gleichen Typ.' : 'Ohne Lauftyp wird mit allen Läufen verglichen.'} Ähnlich = Distanz höchstens 1 km kürzer oder länger, höchstens 3 Einheiten vor dem gewählten Lauf. Strecke, Höhenmeter und Wetter sind nicht berücksichtigt.</p>`;
   }
   $('runSeg').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-r]'); if (!b || !db) return;
     runRange = b.dataset.r; runSel = null;
     $('runSeg').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
     renderRuns();
+  });
+  $('runTypeSeg').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-t]'); if (!b || !db) return;
+    runFilter = b.dataset.t; runSel = null;
+    $('runTypeSeg').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+    renderRuns();
+  });
+  $('runType').addEventListener('change', () => {
+    if (!db) return;
+    const id = $('runPick').value, ty = $('runType').value;
+    runPickId = id; // Auswahl behalten, auch wenn es der vorausgewählte neueste Lauf ist
+    if (Object.hasOwn(Running.TYPES, ty)) db.sport.runTypes[id] = ty; else delete db.sport.runTypes[id];
+    save(); renderRuns();
+  });
+  $('runNextBtn').addEventListener('click', () => {
+    if (!db) return;
+    const runs = Running.runsOf(db.sport.acts), i = runs.findIndex((r) => r.id === $('runPick').value);
+    const next = [...runs.slice(i + 1), ...runs.slice(0, Math.max(0, i))].find((r) => !runTypeOf(r));
+    if (next) { runPickId = next.id; renderRunPick(runs); }
   });
   $('runPick').addEventListener('change', () => { if (db) { runPickId = $('runPick').value; renderRunPick(Running.runsOf(db.sport.acts)); } });
   $('runMoreBtn').addEventListener('click', () => runSync({ footbar: false, older: true }));

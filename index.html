@@ -183,15 +183,21 @@
     <div class="card">
       <h2>Laufen</h2>
       <div class="seg" id="runSeg"><button type="button" data-r="week" class="on">Wochen</button><button type="button" data-r="month">Monate</button></div>
+      <div class="seg" id="runTypeSeg" aria-label="Lauftyp"><button type="button" data-t="" class="on">Alle</button><button type="button" data-t="easy">Locker</button><button type="button" data-t="long">Lang</button><button type="button" data-t="tempo">Tempo</button></div>
+      <div id="runWarn" role="status"></div>
       <div id="runBody">
         <div id="runCompare" aria-live="polite"></div>
         <h3 class="run-h">Distanz (km)</h3>
         <svg id="runDist" class="chart run" role="img" aria-label="Laufdistanz pro Zeitraum"></svg>
+        <h3 class="run-h">Längster Lauf (km)</h3>
+        <svg id="runLong" class="chart run" role="img" aria-label="Längster Lauf pro Zeitraum"></svg>
+        <h3 class="run-h">Meter pro Herzschlag</h3>
+        <svg id="runEff" class="chart run" role="img" aria-label="Meter pro Herzschlag pro Zeitraum"></svg>
         <h3 class="run-h">Tempo (min/km), oben = schneller</h3>
         <svg id="runPace" class="chart run" role="img" aria-label="Durchschnittstempo pro Zeitraum"></svg>
         <h3 class="run-h">Ø Herzfrequenz (bpm)</h3>
         <svg id="runHr" class="chart run" role="img" aria-label="Durchschnittliche Herzfrequenz pro Zeitraum"></svg>
-        <p class="muted small">Tippe in ein Diagramm, um einen Zeitraum mit dem davor zu vergleichen.</p>
+        <p class="muted small">Tippe in ein Diagramm, um einen Zeitraum mit dem davor zu vergleichen. Meter pro Herzschlag = Distanz ÷ (Minuten × Ø Puls), nur Läufe mit Pulswert.</p>
         <details><summary>Als Tabelle</summary><div id="runTable"></div></details>
       </div>
       <p class="muted small" id="runInfo"></p>
@@ -200,6 +206,8 @@
     <div class="card" id="runPickCard">
       <h2>Einheit vergleichen</h2>
       <label>Lauf<select id="runPick"></select></label>
+      <label>Lauftyp<select id="runType"></select></label>
+      <button type="button" class="btn wide" id="runNextBtn"></button>
       <div id="runPickBody" aria-live="polite"></div>
     </div>
     <div class="card">
